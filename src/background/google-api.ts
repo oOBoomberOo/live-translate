@@ -66,7 +66,7 @@ export function describeGoogleError(status: number, body: GoogleErrorBody): AppE
     return new AppError('bad-key', `Google refused the API key: ${message || status}`);
   }
   if (status === 429) return new AppError('quota', 'Google’s request limit was reached. Try again in a minute.');
-  return new AppError('unknown', `Google returned an error (${status})${message ? `: ${message}` : ''}`);
+  return new AppError('unknown', `Google returned an error (${status})${message ? `: ${message}` : ''}`, status);
 }
 
 let warmedAt = 0;

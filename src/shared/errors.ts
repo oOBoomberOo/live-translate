@@ -25,6 +25,8 @@ export class AppError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    /** HTTP status, when Google sent one that has no more specific code. */
+    readonly status?: number,
   ) {
     super(message);
     this.name = 'AppError';

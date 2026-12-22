@@ -8,7 +8,8 @@ import { callGoogle, describeGoogleError } from '../google-api';
 const FIELDS =
   'responses(error,textAnnotations(description,boundingPoly),fullTextAnnotation/pages(blocks/paragraphs(' +
   'boundingBox,confidence,words/symbols(text,property/detectedBreak/type))))';
-const ENDPOINT = `https://vision.googleapis.com/v1/images:annotate?fields=${encodeURIComponent(FIELDS)}`;
+const ENDPOINT = 'https://vision.googleapis.com/v1/images:annotate';
+let trimResponses = true;
 
 interface Polygon {
   vertices?: Array<{ x?: number; y?: number }>;
@@ -28,9 +29,21 @@ export interface VisionAnnotation {
   textAnnotations?: Array<{ description?: string; boundingPoly?: Polygon }>;
 }
 
+/** The trimmed response only saves time, so images must still be read if Google ever rejects the trimming. */
+async function annotate(body: unknown, key: string): Promise<{ responses?: VisionAnnotation[] }> {
+  if (!trimResponses) return callGoogle(ENDPOINT, body, key);
+  try {
+    return await callGoogle(`${ENDPOINT}?fields=${encodeURIComponent(FIELDS)}`, body, key);
+  } catch (err) {
+    if (!(err instanceof AppError) || err.status !== 400) throw err;
+    const response = await callGoogle<{ responses?: VisionAnnotation[] }>(ENDPOINT, body, key);
+    trimResponses = false;
+    return response;
+  }
+}
+
 export async function recognizeText(image: PreparedImage, sourceLang: string, key: string): Promise<OcrResult> {
-  const response = await callGoogle<{ responses?: VisionAnnotation[] }>(
-    ENDPOINT,
+  const response = await annotate(
     {
       requests: [
         {

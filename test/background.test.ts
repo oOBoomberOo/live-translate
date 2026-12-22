@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PersistentCache } from '../src/background/cache';
 import { callGoogle, describeGoogleError } from '../src/background/google-api';
 import { findFreeSpace, type Pixels } from '../src/background/ocr/free-space';
-import { paragraphText, toBoxes } from '../src/background/ocr/google-vision';
+import { paragraphText, recognizeText, toBoxes } from '../src/background/ocr/google-vision';
 import { RequestQueue } from '../src/background/request-queue';
 import { isLikelyTargetLanguage } from '../src/background/translation/language-match';
 import { toBatches } from '../src/background/translation/manager';
@@ -105,6 +105,21 @@ describe('callGoogle', () => {
 });
 
 describe('Vision text', () => {
+  it('still reads images if Google rejects the trimmed response', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes('fields=')
+        ? Response.json({ error: { message: 'Invalid field selection' } }, { status: 400 })
+        : Response.json({ responses: [{}] }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const image = { bytes: new Uint8Array([1]), width: 10, height: 10 } as Parameters<typeof recognizeText>[0];
+    expect((await recognizeText(image, 'ja', 'secret')).boxes).toEqual([]);
+    await recognizeText(image, 'ja', 'secret');
+    // Rejected, accepted, then straight to the full response.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    vi.unstubAllGlobals();
+  });
+
   const words = (...items: Array<[string, string?]>) => ({
     words: items.map(([text, type]) => ({
       symbols: [...text].map((ch, i) => ({
