@@ -1,7 +1,4 @@
-import {
-  MIN_OCR_DISPLAY_AREA_PX,
-  MIN_OCR_DISPLAY_EDGE_PX,
-} from '../shared/settings';
+import { MIN_OCR_DISPLAY_AREA_PX, MIN_OCR_DISPLAY_EDGE_PX } from '../shared/settings';
 
 /**
  * On-screen size of an image for OCR deferral.

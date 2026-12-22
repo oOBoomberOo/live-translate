@@ -1,76 +1,47 @@
-import type { ExtensionMessage, Settings } from '../shared/messages';
-import { getSettings, isSiteBlocked } from '../shared/settings';
-import { restorePage } from './text-replacer';
-import { ScrollObserver } from './scroll-observer';
-import { MutationWatcher } from './mutation-observer';
+import type { PageMessage } from '../shared/messages';
+import { isSiteBlocked } from '../shared/settings';
+import type { Settings } from '../shared/types';
+import { request } from './messaging';
+import { PageTranslator } from './page-translator';
 
-let scrollObserver: ScrollObserver | null = null;
-let mutationWatcher: MutationWatcher | null = null;
-let currentSettings: Settings | null = null;
-let enabled = false;
+let translator: PageTranslator | null = null;
+let activeSettings = '';
 
-async function init(): Promise<void> {
-  currentSettings = await getSettings();
-  const hostname = window.location.hostname;
-  if (isSiteBlocked(hostname, currentSettings.siteBlocklist)) return;
-
-  const tabState = (await chrome.runtime.sendMessage({ type: 'GET_TAB_STATE' })) as {
-    enabled?: boolean;
-  };
-  enabled = tabState.enabled ?? currentSettings.enabled;
-  if (!enabled) return;
-
-  startTranslating(currentSettings);
+/** Bring the page in line with the current settings and this tab's switch. */
+async function sync(options: { restart: boolean }): Promise<void> {
+  let context: { enabled: boolean; settings: Settings };
+  try {
+    context = await request({ type: 'GET_CONTEXT' });
+  } catch {
+    stop();
+    return;
+  }
+  const { enabled, settings } = context;
+  if (!enabled || isSiteBlocked(location.hostname, settings.siteBlocklist)) {
+    stop();
+    return;
+  }
+  const relevant = JSON.stringify([
+    settings.sourceLang,
+    settings.targetLang,
+    settings.translateImages,
+    settings.readAhead,
+  ]);
+  if (translator && !options.restart && relevant === activeSettings) return;
+  stop();
+  activeSettings = relevant;
+  translator = new PageTranslator(settings);
 }
 
-function startTranslating(settings: Settings): void {
-  scrollObserver = new ScrollObserver(settings);
-  mutationWatcher = new MutationWatcher(scrollObserver);
-  scrollObserver.start();
-  mutationWatcher.start();
+function stop(): void {
+  translator?.stop();
+  translator = null;
 }
 
-function stopTranslating(): void {
-  scrollObserver?.stop();
-  mutationWatcher?.stop();
-  scrollObserver = null;
-  mutationWatcher = null;
-  restorePage();
-}
-
-chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
-  if (message.type === 'TOGGLE_TAB') {
-    enabled = message.enabled;
-    if (enabled) {
-      void (async () => {
-        currentSettings = currentSettings ?? (await getSettings());
-        if (isSiteBlocked(window.location.hostname, currentSettings.siteBlocklist)) {
-          return;
-        }
-        // Restart cleanly if already running (e.g. re-toggle).
-        stopTranslating();
-        startTranslating(currentSettings);
-      })();
-    } else {
-      stopTranslating();
-    }
-  }
-
-  if (message.type === 'RESTORE_PAGE') {
-    stopTranslating();
-  }
-
-  if (message.type === 'SETTINGS_UPDATED') {
-    void getSettings().then((settings) => {
-      currentSettings = settings;
-      if (enabled) {
-        stopTranslating();
-        if (!isSiteBlocked(window.location.hostname, settings.siteBlocklist)) {
-          startTranslating(settings);
-        }
-      }
-    });
-  }
+chrome.runtime.onMessage.addListener((message: PageMessage) => {
+  if (message.type === 'ENABLED_CHANGED') void sync({ restart: false });
+  // A new key or limit may clear an earlier error, so always start over.
+  if (message.type === 'SETTINGS_CHANGED') void sync({ restart: true });
 });
 
-void init();
+if (document instanceof HTMLDocument) void sync({ restart: false });

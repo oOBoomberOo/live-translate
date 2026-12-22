@@ -1,86 +1,39 @@
-import { injectStyles } from './dom-utils';
+import type { Root } from './dom-utils';
+import { injectStyles } from './styles';
 
-type StatusHandle = {
-  badge: HTMLElement;
-  cleanup: () => void;
-};
-
-/** Strong refs only while processing; cleared in hide*. */
-const active = new Map<HTMLImageElement, StatusHandle>();
-
-/** Fixed-position badge so we never wrap/reparent the image (Twitter-safe). */
-export function showImageProcessingStatus(img: HTMLImageElement): void {
-  injectStyles();
-  hideImageProcessingStatus(img);
-
+/** Show a "Translating image…" badge over an image's corner. Returns a function that removes it. */
+export function showImageStatus(img: HTMLImageElement): () => void {
+  injectStyles(document as Root);
   const badge = document.createElement('div');
   badge.className = 'lt-image-status';
-  badge.setAttribute('data-lt-skip', 'true');
+  badge.setAttribute('data-lt-skip', '');
   badge.setAttribute('role', 'status');
-  badge.setAttribute('aria-live', 'polite');
 
   const spinner = document.createElement('span');
   spinner.className = 'lt-image-status-spinner';
   spinner.setAttribute('aria-hidden', 'true');
+  badge.append(spinner, 'Translating image…');
 
-  const label = document.createElement('span');
-  label.className = 'lt-image-status-label';
-  label.textContent = 'Translating image…';
-
-  badge.append(spinner, label);
+  // Fixed to the window rather than placed next to the image, so layout is untouched.
+  const place = () => {
+    const rect = img.getBoundingClientRect();
+    const visible =
+      rect.width >= 48 && rect.height >= 48 && rect.bottom > 40 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+    badge.style.visibility = visible ? 'visible' : 'hidden';
+    badge.style.top = `${Math.max(4, rect.top + 8)}px`;
+    badge.style.left = `${Math.max(4, rect.left + 8)}px`;
+  };
+  place();
   document.documentElement.appendChild(badge);
 
-  const sync = () => {
-    if (!img.isConnected) {
-      hideImageProcessingStatus(img);
-      return;
-    }
-    const r = img.getBoundingClientRect();
-    if (r.width < 48 || r.height < 48) {
-      badge.style.visibility = 'hidden';
-      return;
-    }
-    badge.style.visibility = 'visible';
-    badge.style.top = `${Math.max(4, r.top + 8)}px`;
-    badge.style.left = `${Math.max(4, r.left + 8)}px`;
+  const observer = new ResizeObserver(place);
+  observer.observe(img);
+  window.addEventListener('scroll', place, { capture: true, passive: true });
+  window.addEventListener('resize', place);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener('scroll', place, { capture: true });
+    window.removeEventListener('resize', place);
+    badge.remove();
   };
-
-  sync();
-  window.addEventListener('scroll', sync, true);
-  window.addEventListener('resize', sync);
-
-  let raf = 0;
-  const ro =
-    typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => {
-          cancelAnimationFrame(raf);
-          raf = requestAnimationFrame(sync);
-        })
-      : null;
-  ro?.observe(img);
-
-  active.set(img, {
-    badge,
-    cleanup: () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', sync, true);
-      window.removeEventListener('resize', sync);
-      ro?.disconnect();
-      badge.remove();
-    },
-  });
-}
-
-export function hideImageProcessingStatus(img: HTMLImageElement): void {
-  const handle = active.get(img);
-  if (!handle) return;
-  handle.cleanup();
-  active.delete(img);
-}
-
-export function hideAllImageProcessingStatuses(): void {
-  for (const img of [...active.keys()]) {
-    hideImageProcessingStatus(img);
-  }
-  document.querySelectorAll('.lt-image-status').forEach((el) => el.remove());
 }

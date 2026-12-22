@@ -1,25 +1,14 @@
-import { createCanvas } from './icon-utils.js';
-import { writeFileSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+/** Renders assets/icon.svg to the sizes Chrome needs. Run after changing the drawing. */
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const iconsDir = join(__dirname, '..', 'public', 'icons');
-mkdirSync(iconsDir, { recursive: true });
-
+const svg = readFileSync('assets/icon.svg', 'utf8');
+const executablePath = process.env.CHROME_PATH || undefined;
+const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chromium' });
+const page = await browser.newPage();
 for (const size of [16, 48, 128]) {
-  const canvas = createCanvas(size);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2d context unavailable');
-  ctx.fillStyle = '#1a73e8';
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `bold ${Math.floor(size * 0.5)}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('T', size / 2, size / 2);
-  const buffer = canvas.toBuffer('image/png');
-  writeFileSync(join(iconsDir, `icon${size}.png`), buffer);
+  await page.setViewportSize({ width: size, height: size });
+  await page.setContent(`<style>body{margin:0}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`);
+  await page.screenshot({ path: `public/icons/icon${size}.png`, omitBackground: true });
 }
-
-console.log('Icons generated');
+await browser.close();

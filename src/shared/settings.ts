@@ -1,15 +1,12 @@
-import type { Settings } from './messages';
+import type { Settings } from './types';
 
 export const DEFAULT_SETTINGS: Settings = {
   enabled: false,
   sourceLang: 'auto',
   targetLang: 'en',
-  provider: 'google',
-  apiKeys: {
-    google: '',
-  },
-  ocrMode: 'cloud',
   translateImages: true,
+  readAhead: true,
+  monthlyImageLimit: 0,
   siteBlocklist: [],
 };
 
@@ -33,21 +30,6 @@ export const LANGUAGES: Array<{ code: string; name: string }> = [
 
 export const RTL_LANGUAGES = new Set(['ar', 'he', 'fa', 'ur']);
 
-export const PROVIDERS = [
-  { id: 'google', name: 'Google Cloud Translation', requiresKey: true },
-] as const;
-
-export const OCR_MODES = [
-  { id: 'cloud', name: 'Google Cloud Vision' },
-] as const;
-
-export const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const CACHE_MAX_ENTRIES = 500;
-export const BATCH_DEBOUNCE_MS = 150;
-export const MAX_BATCH_SIZE = 50;
-export const MAX_REQUESTS_PER_SEC = 10;
-export const INTERSECTION_ROOT_MARGIN = '200px';
-
 /**
  * Images whose *larger* displayed edge is below this (CSS px) are treated as
  * thumbnails and deferred until enlarged.
@@ -57,65 +39,73 @@ export const MIN_OCR_DISPLAY_EDGE_PX = 300;
 /** Minimum on-screen area (px²) — defers very thin strips even if one edge is long. */
 export const MIN_OCR_DISPLAY_AREA_PX = 70_000;
 
+/** Source images smaller than this on either edge are icons or spacers, not content. */
+export const MIN_SOURCE_EDGE_PX = 48;
+
+const SETTINGS_KEY = 'settings';
+const API_KEY = 'googleApiKey';
+
+/** Keep only known fields of the right type, so old or damaged data cannot break the extension. */
+export function normalizeSettings(raw: unknown): Settings {
+  const input = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const result: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+    const value = input[key];
+    if (typeof value === typeof fallback && Array.isArray(value) === Array.isArray(fallback)) result[key] = value;
+  }
+  const settings = result as unknown as Settings;
+  settings.siteBlocklist = settings.siteBlocklist.filter((site) => typeof site === 'string');
+  settings.monthlyImageLimit = Math.max(0, Math.floor(settings.monthlyImageLimit) || 0);
+  return settings;
+}
+
 export async function getSettings(): Promise<Settings> {
-  const result = await chrome.storage.sync.get('settings');
-  const raw = (result.settings ?? {}) as Partial<Settings> & {
-    apiKeys?: Partial<Settings['apiKeys']> & {
-      googleVision?: string;
-      deepl?: string;
-      libretranslate?: string;
-    };
-  };
-
-  // Migrate older multi-key / multi-provider settings.
-  const legacyGoogle =
-    raw.apiKeys?.google ||
-    (raw.apiKeys as { googleVision?: string } | undefined)?.googleVision ||
-    '';
-
-  const provider =
-    raw.provider === 'mock' || raw.provider === 'google' ? raw.provider : 'google';
-  const ocrMode = raw.ocrMode === 'mock' || raw.ocrMode === 'cloud' ? raw.ocrMode : 'cloud';
-
-  return {
-    ...DEFAULT_SETTINGS,
-    ...raw,
-    provider,
-    ocrMode,
-    apiKeys: {
-      google: legacyGoogle,
-    },
-  };
+  const stored = await chrome.storage.sync.get(SETTINGS_KEY);
+  return normalizeSettings(stored[SETTINGS_KEY]);
 }
 
-export async function saveSettings(settings: Settings): Promise<void> {
-  await chrome.storage.sync.set({ settings });
+export async function updateSettings(changes: Partial<Settings>): Promise<void> {
+  const current = await getSettings();
+  await chrome.storage.sync.set({ [SETTINGS_KEY]: normalizeSettings({ ...current, ...changes }) });
 }
 
-export async function getTabState(tabId: number): Promise<boolean> {
-  const key = `tab_${tabId}`;
-  const result = await chrome.storage.session.get(key);
-  const state = result[key] as { enabled?: boolean } | undefined;
-  if (state?.enabled !== undefined) return state.enabled;
-  const settings = await getSettings();
-  return settings.enabled;
+/**
+ * The key lives in `storage.local`, which content scripts are locked out of,
+ * and is never synced. Version 1 kept it in synced settings; move it over.
+ */
+export async function getApiKey(): Promise<string> {
+  const local = await chrome.storage.local.get(API_KEY);
+  if (typeof local[API_KEY] === 'string') return local[API_KEY];
+
+  const synced = (await chrome.storage.sync.get(SETTINGS_KEY))[SETTINGS_KEY] as
+    | { apiKeys?: { google?: string; googleVision?: string } }
+    | undefined;
+  if (!synced?.apiKeys) return '';
+  const legacy = synced.apiKeys.google || synced.apiKeys.googleVision || '';
+  await setApiKey(legacy);
+  await chrome.storage.sync.set({ [SETTINGS_KEY]: normalizeSettings(synced) });
+  return legacy;
 }
 
-export async function setTabState(tabId: number, enabled: boolean): Promise<void> {
-  const key = `tab_${tabId}`;
-  await chrome.storage.session.set({ [key]: { enabled } });
+export async function setApiKey(key: string): Promise<void> {
+  await chrome.storage.local.set({ [API_KEY]: key.trim() });
+}
+
+export function isSettingsChange(changes: Record<string, unknown>, area: string): boolean {
+  return (area === 'sync' && SETTINGS_KEY in changes) || (area === 'local' && API_KEY in changes);
+}
+
+/** Accept what people paste ("https://www.example.com/page") and store the bare host. */
+export function normalizeSite(entry: string): string {
+  const trimmed = entry.trim().toLowerCase();
+  if (!trimmed) return '';
+  try {
+    return new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
 }
 
 export function isSiteBlocked(hostname: string, blocklist: string[]): boolean {
-  return blocklist.some(
-    (site) => hostname === site || hostname.endsWith(`.${site}`),
-  );
-}
-
-export async function hashString(str: string): Promise<string> {
-  const data = new TextEncoder().encode(str);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  return blocklist.some((site) => hostname === site || hostname.endsWith(`.${site}`));
 }
