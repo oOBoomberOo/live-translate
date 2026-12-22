@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Live Translate extension</title>
-<meta name="claude:search" content="Showcase site for Live Translate, a Chrome extension that translates web pages and the text inside images. Has a working street-scene demo with a language picker, a scroll demo, languages, costs and install steps. Bold yellow, red and blue look of old Japanese shop signs. Also a landing page or product page.">
+<meta name="claude:search" content="Showcase site for Live Translate, a Chrome extension that translates web pages and the text inside images. Has a working street-scene demo with a language picker, a scroll demo, benchmark, languages, costs and install steps. Bold yellow, red and blue look of old Japanese shop signs. Also a landing page or product page.">
 <meta name="description" content="A Chrome extension that translates web pages as you scroll, including the text inside images.">
 <meta property="og:title" content="Live Translate">
 <meta property="og:description" content="Translate the whole page, including the pictures. A Chrome extension.">
@@ -27,7 +27,7 @@ h1{font-size:clamp(34px,4.6vw,56px)}h2{font-size:clamp(28px,3.4vw,42px)}
 h3{font-size:19px;line-height:1.3;margin:0 0 6px}p{margin:0;max-width:62ch}
 a{color:inherit;text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-.blue :focus-visible,.red :focus-visible,footer :focus-visible{outline-color:var(--sun)}
+.ink :focus-visible,.blue :focus-visible,.red :focus-visible,footer :focus-visible{outline-color:var(--sun)}
 .band{padding:clamp(52px,7vw,104px) max(5vw,16px,calc((100vw - 1240px)/2))}
 .blue{background:var(--blue);color:#fff}.red{background:var(--red);color:#fff}.white{background:var(--paper)}
 nav{display:flex;flex-wrap:wrap;gap:0 26px;align-items:center;padding:12px max(5vw,16px,calc((100vw - 1240px)/2))}
@@ -38,11 +38,12 @@ nav a:first-child{margin-right:auto;font:400 19px var(--show);gap:10px}nav img{w
 .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
 
 /* hero */
-.top{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:40px;align-items:start;padding:clamp(18px,3vw,44px) max(5vw,16px,calc((100vw - 1240px)/2)) 0;position:relative;z-index:2}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:start;padding:clamp(18px,3vw,44px) max(5vw,16px,calc((100vw - 1240px)/2)) 0;position:relative;z-index:2}
 .top h1{max-width:15em}.top p{font-size:19px;margin-top:18px;max-width:46ch}
-.pop{background:#fff;color:#1a1a1a;border-radius:10px;padding:16px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 2px 0 #0002,0 18px 40px #5a2a0040;margin-bottom:-90px}
-.pop header{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:600}
+.pop{background:#fff;color:#1a1a1a;border-radius:10px;padding:16px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 2px 0 #0002,0 18px 40px #5a2a0040;margin-bottom:-60px}
+.pop header{margin-top:-10px;display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:600}
 .pop label.f{display:block;font-weight:500;color:#555;margin-top:10px}
+.ls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pop select{display:block;width:100%;min-height:44px;margin-top:4px;padding:8px;border:1px solid #ccc;border-radius:6px;font:16px system-ui,sans-serif;background:#fff;color:#1a1a1a}
 .sw{position:relative;width:52px;height:44px;display:grid;align-items:center;cursor:pointer}
 .sw input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
@@ -50,7 +51,7 @@ nav a:first-child{margin-right:auto;font:400 19px var(--show);gap:10px}nav img{w
 .sw i::after{content:"";display:block;width:18px;height:18px;margin:3px;border-radius:50%;background:#fff;transition:.2s}
 .sw input:checked+i{background:#1a73e8}.sw input:checked+i::after{transform:translateX(20px)}
 .sw input:focus-visible+i{outline:3px solid var(--blue);outline-offset:2px}
-.pop p{color:#555;margin-top:12px;font-size:14px}
+.pop p{color:#555;font-size:14px;margin-top:-8px}
 .view{overflow:hidden;position:relative;margin-top:-24px}
 .scene{position:relative;width:max(100%,880px);left:50%;transform:translateX(-50%);aspect-ratio:1200/540}
 .scene>svg{display:block;width:100%;height:100%}
@@ -83,6 +84,10 @@ nav a:first-child{margin-right:auto;font:400 19px var(--show);gap:10px}nav img{w
 .plates li{background:#fff;color:var(--ink);padding:18px 8px 14px;text-align:center;border-bottom:5px solid #7d1109;font-size:14px}
 .plates b{display:block;font-size:clamp(18px,1.75vw,23px);line-height:1.4;overflow-wrap:normal}
 
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0}.pair img{display:block;width:100%;height:auto;background:#fff}figcaption{font-weight:700;margin-top:8px}
+.small{font-size:15px}.ink{background:var(--ink);color:#fff}.ink .small{margin-top:30px;max-width:76ch}
+.race{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 44px;margin-top:36px}.race h3{margin-bottom:14px;min-height:2.6em;display:flex;align-items:end}
+.race div div{margin-top:12px}.race i[hidden]{visibility:hidden}.race i{display:block;height:26px;background:#94857d;min-width:3px;margin-top:2px}.race .n i{background:var(--sun)}.race .n b{color:var(--sun)}.race b{font:400 22px/1.2 var(--show);margin-left:8px}
 .facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 44px;margin-top:40px}
 .facts div{border-top:3px solid var(--ink);padding-top:14px}
 .cost{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:34px}
@@ -95,14 +100,14 @@ nav a:first-child{margin-right:auto;font:400 19px var(--show);gap:10px}nav img{w
 .ins{display:grid;grid-template-columns:1fr 1fr;gap:34px clamp(30px,6vw,90px);margin-top:36px}
 .blue .btn{background:var(--sun);color:var(--ink)}.blue .btn:hover{background:#fff}
 footer{background:var(--ink);color:#fff;padding:30px max(5vw,16px,calc((100vw - 1240px)/2));display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;font-size:15px}footer p{margin-right:auto}footer a{display:inline-flex;min-height:44px;align-items:center}
-@media(max-width:900px){.two,.ins{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:1fr 1fr}.plates{grid-template-columns:repeat(4,minmax(0,1fr))}.facts,.priv{grid-template-columns:1fr 1fr}}
-@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr);gap:26px}.pop{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.pop header,.pop p{grid-column:1/-1}.view{margin-top:22px}nav a:not(:first-child):not([href="#install"]){display:none}}
+@media(max-width:900px){.two,.ins{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:1fr 1fr}.plates{grid-template-columns:repeat(4,minmax(0,1fr))}.facts,.priv{grid-template-columns:1fr 1fr}.race{grid-template-columns:minmax(0,1fr)}.race h3{min-height:0}}
+@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr);gap:26px}.pop{margin:0}.view{margin-top:22px}nav a:not(:first-child):not([href="#install"]){display:none}}
 @media(max-width:520px){.steps,.facts,.priv,.cost{grid-template-columns:minmax(0,1fr)}.plates{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<nav aria-label="Main"><a href="#top"><img src="favicon.svg" alt="">Live Translate</a><a href="#images">Images</a><a href="#languages">Languages</a><a href="#cost">Cost and privacy</a><a href="#install">Install</a><a href="https://github.com/oOBoomberOo/live-translate">GitHub</a></nav>
+<nav aria-label="Main"><a href="#top"><img src="favicon.svg" alt="">Live Translate</a><a href="#images">Images</a><a href="#speed">Speed</a><a href="#languages">Languages</a><a href="#cost">Cost and privacy</a><a href="#install">Install</a><a href="https://github.com/oOBoomberOo/live-translate">GitHub</a></nav>
 <main id="top">
 <section>
  <div class="top">
@@ -111,9 +116,9 @@ footer{background:var(--ink);color:#fff;padding:30px max(5vw,16px,calc((100vw - 
   <div class="acts"><a class="btn" href="#install">Install the extension</a><a class="btn alt" href="https://github.com/oOBoomberOo/live-translate">View the source</a></div></div>
   <div class="pop" role="group" aria-label="Demo controls">
    <header>Live Translate<label class="sw"><input type="checkbox" id="on" checked aria-label="Translate the street scene"><i></i></label></header>
-   <div><label class="f" for="from">From</label><select id="from"><option>Auto-detect</option><option>Japanese</option></select></div>
-   <div><label class="f" for="to">To</label><select id="to"></select></div>
-   <p id="st" role="status">Translating this page</p>
+   <p id="st" role="status">Translating this tab as you scroll.</p>
+   <div class="ls"><div><label class="f" for="from">From</label><select id="from"><option>Detect</option><option selected>Japanese</option></select></div>
+   <div><label class="f" for="to">To</label><select id="to"></select></div></div>
   </div>
  </div>
  <div class="view"><div class="scene" id="scene">
@@ -169,44 +174,51 @@ footer{background:var(--ink);color:#fff;padding:30px max(5vw,16px,calc((100vw - 
 </section>
 
 <section class="band blue"><div class="two">
- <div><h2>Text changes in place as you reach it</h2><p>Scroll the article. Each paragraph is translated when it comes into view, so a long page costs only what you read.</p><p>The words change and the page's own layout, links and fonts stay. Posts that load later, as on social feeds, are picked up too. Switch the extension off and the original text comes back.</p></div>
+ <div><h2>Text changes in place as you reach it</h2><p>Scroll the article. Text is translated as you get near it, so a long page costs only about as much as you read.</p><p>The words change and the page's own layout, links and fonts stay. Posts that load later, as on social feeds, are picked up too. Switch the extension off and the original text comes back.</p></div>
  <div class="win"><div class="bar"><span>Sample article, slowed down to show the change</span><button id="again" type="button">Start again</button></div><div id="pane" tabindex="0" role="region" aria-label="Sample article"></div></div>
 </div></section>
 
 <section class="band white" id="images"><h2>How it reads a picture</h2>
 <ol class="steps">
-<li><div class="fr s1" aria-hidden="true"><span class="sg">営業中</span></div><h3>An image comes near</h3><p>Work starts 200 pixels before the image scrolls into view.</p></li>
+<li><div class="fr s1" aria-hidden="true"><span class="sg">営業中</span></div><h3>An image comes near</h3><p>Work starts about two and a half screens before you reach it.</p></li>
 <li><div class="fr s2" aria-hidden="true"><span class="sg">営業中</span></div><h3>Google Cloud Vision finds the words</h3><p>It returns the text and the exact box around each piece.</p></li>
 <li><div class="fr s3" aria-hidden="true"><span>営業中</span><b>↓</b><span>Open</span></div><h3>The words are translated</h3><p>Google Cloud Translation handles page text and image text alike.</p></li>
-<li><div class="fr s4" aria-hidden="true"><span class="sg">営業中</span></div><h3>The result covers the original</h3><p>Each box is filled with text sized to match the lettering beneath it.</p></li>
+<li><div class="fr s4" aria-hidden="true"><span class="sg">営業中</span></div><h3>The result covers the original</h3><p>The text is sized to fill the space the original left.</p></li>
 </ol></section>
+
+<section class="band"><div class="two comic"><div><h2>Vertical comics become readable bubbles</h2><p>Japanese comics are lettered in tall columns, read right to left. Live Translate joins the columns of each speech bubble into one sentence, then sets the translation across the bubble.</p><p class="small">A test page drawn for this project. The overlays come from the extension, with the text reading and translation simulated.</p></div>
+<div class="pair"><figure><img src="comic-before.png" width="600" height="790" loading="lazy" alt="Comic page with five speech bubbles of vertical Japanese"><figcaption>Original</figcaption></figure><figure><img src="comic-after.png" width="600" height="790" loading="lazy" alt="The same page with the bubbles in English, such as I've been searching for you for a very long time"><figcaption>With Live Translate</figcaption></figure></div></div></section>
+
+<section class="band ink" id="speed"><h2>Later pages are ready before you scroll to them</h2><p class="lead">Seconds from a comic page being visible to its translation being visible, in a simulated benchmark.</p>
+<div class="race" id="race"></div>
+<p class="small">Eight pages of 1400 × 2000 pixels, scrolling every 2.5 seconds. Google's services and the network are simulated: 600 ms to read an image, 120 ms to translate, 50 Mbps down and 20 Mbps up. Real waits depend on your connection and on Google. <a href="https://github.com/oOBoomberOo/live-translate#speed">Run the benchmark yourself</a></p></section>
 
 <section class="band red" id="languages"><h2>14 languages to read in</h2><p class="lead">Pick any of them as the target. The source can be detected for you.</p><ul class="plates" id="plates"></ul></section>
 
 <section class="band"><h2>Made for real pages</h2><div class="facts">
-<div><h3>Vertical lettering</h3><p>Tall, narrow boxes such as manga speech bubbles get their own layout, so columns of Japanese turn into readable lines.</p></div>
+<div><h3>A monthly limit</h3><p>The popup counts the images read this month. Set a limit and the extension stops reading images when it gets there.</p></div>
 <div><h3>Adjustable boxes</h3><p>If a translation is cramped, drag any edge of its box to make room.</p></div>
 <div><h3>Small images wait</h3><p>Thumbnails are skipped until you enlarge them, which saves requests on image grids.</p></div>
-<div><h3>Results are remembered</h3><p>Translations are kept on your computer for seven days, so coming back to a page doesn't pay for it twice.</p></div>
-<div><h3>One tab at a time</h3><p>The switch in the popup applies to the tab you're on and leaves the others alone.</p></div>
+<div><h3>Results are remembered</h3><p>Translations stay on your computer until they go unused for 30 days, so coming back to a page doesn't pay for it twice.</p></div>
+<div><h3>One tab or all of them</h3><p>The switch in the popup applies to the tab you're on. A setting turns translation on for every tab.</p></div>
 <div><h3>Sites you exclude</h3><p>Add a domain to the blocklist and the extension never translates there.</p></div>
 </div></section>
 
 <section class="band white" id="cost"><h2>You use your own Google key</h2><p class="lead">The extension is free. Google charges your Cloud account for heavy use, and each month starts with a free allowance.</p>
 <div class="cost"><div>Images read<strong>1,000 free</strong><p>then $1.50 per 1,000 images</p></div><div>Text translated<strong>500,000 characters free</strong><p>then $20 per million characters</p></div></div>
-<p class="lead" style="font-size:15px">Google's list prices, checked December 2026: <a href="https://cloud.google.com/vision/pricing">Cloud Vision</a> and <a href="https://cloud.google.com/products/translate/pricing">Cloud Translation</a>. Google asks for a billing account before a key works.</p>
-<div class="priv"><div><h3>What leaves your browser</h3><p>The text and images being translated go straight to Google's APIs under your key. There is no server of ours in between.</p></div><div><h3>When it runs</h3><p>It is off until you switch it on. You can turn off image translation and keep page text only.</p></div><div><h3>Why it asks for all sites</h3><p>Chrome needs that permission for an extension that can translate any page you open and fetch the images on it.</p></div></div></section>
+<p class="lead" style="font-size:15px">Google's list prices, checked December 2026: <a href="https://cloud.google.com/vision/pricing">Cloud Vision</a> and <a href="https://cloud.google.com/products/translate/pricing">Cloud Translation</a>. Google asks for a billing account before a key works. Images read ahead count even if you never reach them, and you can turn reading ahead off.</p>
+<div class="priv"><div><h3>What leaves your browser</h3><p>The text and images being translated go straight to Google under your key. There is no server of ours, no account and no tracking. <a href="https://github.com/oOBoomberOo/live-translate/blob/main/PRIVACY.md">Read the privacy notes</a></p></div><div><h3>When it runs</h3><p>It is off until you switch it on. You can turn off image translation and keep page text only. Your key stays on this computer.</p></div><div><h3>Why it asks for all sites</h3><p>Chrome needs that permission for an extension that can translate any page you open and fetch the images on it.</p></div></div></section>
 
-<section class="band blue" id="install"><h2>Install it in Chrome</h2><div class="ins">
+<section class="band blue" id="install"><h2>Install it in Chrome</h2><p class="lead">Needs Chrome 125 or later.</p><div class="ins">
 <div><h3>Add the extension</h3><ol class="do">
-<li><div>Download the latest release and unzip it. <a href="https://github.com/oOBoomberOo/live-translate/releases/latest">Get the zip</a></div></li>
+<li><div>Download <a href="https://github.com/oOBoomberOo/live-translate/releases/latest/download/live-translate.zip">live-translate.zip</a> and extract it to a folder you will keep.</div></li>
 <li><div>Open <code>chrome://extensions</code> and turn on Developer mode.</div></li>
-<li><div>Click Load unpacked and choose the unzipped folder.</div></li></ol></div>
+<li><div>Click Load unpacked and choose the extracted folder. The settings page opens.</div></li></ol></div>
 <div><h3>Connect your key</h3><ol class="do">
 <li><div>In <a href="https://console.cloud.google.com/">Google Cloud</a>, create a project and link billing.</div></li>
 <li><div>Enable <a href="https://console.cloud.google.com/apis/library/translate.googleapis.com">Cloud Translation</a> and <a href="https://console.cloud.google.com/apis/library/vision.googleapis.com">Cloud Vision</a>, then create an API key limited to those two.</div></li>
-<li><div>Paste it into the extension's Settings, open any page and flip the switch.</div></li></ol></div></div>
-<div class="acts"><a class="btn" href="https://github.com/oOBoomberOo/live-translate/releases/latest">Download the latest release</a></div></section>
+<li><div>Paste it into Settings and click Save and test. Then open any page and flip the switch. <a href="https://github.com/oOBoomberOo/live-translate#get-a-google-api-key">Detailed key guide</a></div></li></ol></div></div>
+<div class="acts"><a class="btn" href="https://github.com/oOBoomberOo/live-translate/releases/latest/download/live-translate.zip">Download live-translate.zip</a></div></section>
 </main>
 <footer><p>Live Translate is open source under the MIT license.</p><a href="https://github.com/oOBoomberOo/live-translate">Source on GitHub</a><a href="https://github.com/oOBoomberOo/live-translate/issues">Report a problem</a><a href="#top">Back to top</a></footer>
 <style>.scene svg text{font-family:var(--show);fill:#fff}.scene svg text[fill]{fill:#1d1512}</style>
@@ -233,7 +245,7 @@ const fit=e=>{const s=e.firstChild,h=e.clientHeight,w=e.clientWidth-5;let a=5,b=
  while(a<b){const m=(a+b+1)>>1;e.style.fontSize=m+'px';s.offsetHeight<=h&&s.offsetWidth<=w&&s.scrollWidth<=w?a=m:b=m-1}e.style.fontSize=a+'px'};
 let timers=[];
 const show=slow=>{timers.forEach(clearTimeout);timers=[];const on=$('on').checked,n=K.indexOf($('to').value);
- $('st').textContent=on?'Translating this page':'Disabled';
+ $('st').textContent=on?'Translating this tab as you scroll.':'Off for this tab.';
  ov.forEach((e,i)=>{e.firstChild.lang=K[n];e.firstChild.textContent=S[i][4].split('|')[n];fit(e);
   if(!on)e.hidden=true;else if(slow&&!calm){e.hidden=true;timers.push(setTimeout(()=>e.hidden=false,700+i*130))}else e.hidden=false})};
 $('on').onchange=()=>show();$('to').onchange=()=>show();
@@ -257,6 +269,9 @@ const start=()=>{eye?.disconnect();pane.scrollTop=0;pane.innerHTML='';
   setTimeout(()=>{if(o!==eye)return;e.lang='en';s.textContent=A[[...pane.children].indexOf(e)][1];s.classList.add('new');requestAnimationFrame(()=>requestAnimationFrame(()=>s.classList.remove('new')))},600+250*d++)})},{root:pane,rootMargin:'0px 0px -12% 0px',threshold:.5});
  [...pane.children].forEach(e=>eye.observe(e))};
 $('again').onclick=start;start();
+
+// label, 1.0 [text, bar start, bar end], 2.0 likewise, in seconds
+$('race').innerHTML=[['First page after opening the site',['4.2 s',0,4.2],['2.4 s',0,2.4]],['The pages after it',['0.5 to 6.8 s',.5,6.8],['0 s, already there',0,0]],['First page on a second visit',['0.4 s',0,.4],['under 0.1 s',0,.1]]].map(([t,a,b])=>`<div><h3>${t}</h3>${[['1.0',a,''],['2.0',b,'n']].map(([v,[l,x,y],c])=>`<div class="${c}">Version ${v}<b>${l}</b><i ${y?"":"hidden"} style="margin-left:${x/.068}%;width:${(y-x)/.068}%"></i></div>`).join('')}</div>`).join('');
 
 $('plates').innerHTML=[['en','English','English'],['es','Español','Spanish'],['fr','Français','French'],['de','Deutsch','German'],['it','Italiano','Italian'],['pt','Português','Portuguese'],['ru','Русский','Russian'],['ja','日本語','Japanese'],['ko','한국어','Korean'],['zh','中文','Chinese'],['ar','العربية','Arabic'],['hi','हिन्दी','Hindi'],['th','ไทย','Thai'],['vi','Tiếng Việt','Vietnamese']].map(([c,a,n])=>`<li><b lang="${c}">${a}</b>${n}</li>`).join('');
 }
