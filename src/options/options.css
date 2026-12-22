@@ -1,107 +1,38 @@
-* {
-  box-sizing: border-box;
-}
+body { background: var(--page); }
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
-  font-size: 14px;
-  color: #1a1a1a;
-  background: #f8f9fa;
-}
-
-.container {
+main {
+  display: grid;
+  gap: 16px;
   max-width: 640px;
   margin: 0 auto;
   padding: 32px 24px;
 }
 
-h1 {
-  margin: 0 0 24px;
-  font-size: 24px;
-}
-
-h2 {
-  margin: 0 0 16px;
-  font-size: 16px;
-  font-weight: 600;
-}
+h1 { font-size: 22px; }
+h2 { font-size: 16px; }
+a { color: var(--accent); }
 
 section {
-  background: #fff;
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
   padding: 20px;
-  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
 }
 
-.field {
-  margin-bottom: 16px;
-}
+.row { display: flex; gap: 8px; width: 100%; }
+.row button { flex-shrink: 0; }
+.field { display: grid; gap: 6px; }
+.field input { width: 140px; }
+textarea { resize: vertical; }
 
-.field:last-child {
-  margin-bottom: 0;
-}
+.check { display: flex; gap: 10px; align-items: baseline; }
+.check input { flex-shrink: 0; accent-color: var(--accent); }
+.check small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 
-label {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 500;
-}
+.good { color: var(--good); }
+.bad { color: var(--bad); }
 
-input[type='text'],
-input[type='password'],
-input[type='url'],
-select,
-textarea {
-  width: 100%;
-  padding: 10px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  font-size: 14px;
-  font-family: inherit;
-}
-
-textarea {
-  resize: vertical;
-}
-
-.hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: #666;
-}
-
-.key-field {
-  display: none;
-}
-
-.key-field.visible {
-  display: block;
-}
-
-button {
-  padding: 10px 24px;
-  background: #1a73e8;
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-button:hover {
-  background: #1557b0;
-}
-
-.status {
-  margin-top: 12px;
-  font-size: 13px;
-  color: #188038;
-  min-height: 20px;
-}
-
-.status.error {
-  color: #d93025;
-}
+@media (max-width: 480px) { .row { flex-direction: column; } }

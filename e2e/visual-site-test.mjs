@@ -112,12 +112,10 @@ async function configureExtension(context, extensionId, apiKey) {
       enabled: true,
       sourceLang: 'auto',
       targetLang: 'en',
-      provider: 'google',
-      apiKeys: { google },
-      ocrMode: 'cloud',
       translateImages: true,
       siteBlocklist: [],
     };
+    await chrome.storage.local.set({ googleApiKey: google });
     await chrome.storage.sync.set({ settings });
   }, apiKey);
   await page.close();
@@ -127,17 +125,16 @@ async function collectMetrics(page) {
   return page.evaluate(() => {
     const imgs = [...document.querySelectorAll('img')];
     const processed = imgs.filter((i) => i.hasAttribute('data-lt-done'));
-    const processing = imgs.filter((i) => i.hasAttribute('data-lt-processing'));
     const overlays = [...document.querySelectorAll('.lt-overlay')];
-    const containers = [...document.querySelectorAll('.lt-overlay-container')];
+    const containers = [...document.querySelectorAll('.lt-overlay-layer')];
     const statuses = [...document.querySelectorAll('.lt-image-status')];
 
     const overlaySamples = overlays.slice(0, 16).map((o) => {
       const r = o.getBoundingClientRect();
       const textEl = o.querySelector('.lt-overlay-text') ?? o;
       const text = (o.textContent ?? '').trim().slice(0, 80);
-      const parent = o.closest('.lt-overlay-container');
-      const img = parent?.querySelector('img');
+      const parent = o.closest('.lt-overlay-layer');
+      const img = parent?.previousElementSibling;
       const ir = img?.getBoundingClientRect();
       const spill =
         ir &&
@@ -179,7 +176,7 @@ async function collectMetrics(page) {
 
     const sizeBlowups = containers
       .map((c) => {
-        const img = c.querySelector('img');
+        const img = c.previousElementSibling;
         if (!img) return null;
         const cr = c.getBoundingClientRect();
         const ir = img.getBoundingClientRect();
@@ -198,7 +195,7 @@ async function collectMetrics(page) {
       const maxEdge = Math.max(r.width, r.height);
       const area = r.width * r.height;
       const small = maxEdge < 300 || area < 70_000;
-      return small && (img.hasAttribute('data-lt-done') || img.hasAttribute('data-lt-processing'));
+      return small && (img.hasAttribute('data-lt-done'));
     }).length;
 
     const navOverlayHits = overlays.filter((o) => {
@@ -209,7 +206,7 @@ async function collectMetrics(page) {
     return {
       imgCount: imgs.length,
       processedCount: processed.length,
-      processingCount: processing.length,
+      processingCount: statuses.length,
       overlayCount: overlays.length,
       containerCount: containers.length,
       statusCount: statuses.length,

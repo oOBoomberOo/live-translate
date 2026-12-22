@@ -1,22 +1,36 @@
 {
   "name": "live-translate-extension",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview",
     "icons": "node scripts/generate-icons.mjs",
-    "test:e2e": "npm run build && node e2e/generate-fixtures.mjs && node e2e/run-extension-test.mjs",
+    "test:e2e": "node --test --test-reporter=spec e2e/text.test.mjs e2e/images.test.mjs e2e/account.test.mjs",
     "test:visual": "npm run build && node e2e/visual-site-test.mjs",
-    "test:visual:font": "npm run build && node e2e/visual-font-size-test.mjs"
+    "test": "vitest run",
+    "benchmark": "node e2e/benchmark.mjs",
+    "package": "npm run build && node scripts/package.mjs",
+    "typecheck": "tsc"
   },
   "devDependencies": {
-    "@crxjs/vite-plugin": "^2.0.0-beta.28",
-    "@types/chrome": "^0.0.287",
-    "playwright": "^1.61.1",
-    "typescript": "^5.7.2",
-    "vite": "^6.0.3"
+    "@crxjs/vite-plugin": "^3.0.0",
+    "@types/chrome": "^0.3.10",
+    "fake-indexeddb": "^6.2.9",
+    "fflate": "^0.8.2",
+    "playwright": "^1.66.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "license": "MIT",
+  "description": "Chrome extension that translates web pages as you scroll, including the text inside images and comics.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oOBoomberOo/live-translate.git"
   }
 }

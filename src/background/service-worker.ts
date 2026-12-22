@@ -1,125 +1,148 @@
-import type {
-  ExtensionMessage,
-  FetchImageMessage,
-  OcrImageMessage,
-  TranslateTextMessage,
-} from '../shared/messages';
-import { isExtensionMessage } from '../shared/messages';
-import { getSettings, getTabState, setTabState } from '../shared/settings';
-import { translationManager } from './translation/manager';
-import { ocrManager } from './ocr/manager';
-import { fetchImageBytes } from './fetch-image';
+import { needsUser, toErrorInfo, type ErrorInfo } from '../shared/errors';
+import { encodeForOcr } from '../shared/image-prep';
+import type { PageMessage, RequestMessage, Requests } from '../shared/messages';
+import { getApiKey, getSettings, isSettingsChange } from '../shared/settings';
+import { getTabEnabled, setLastError, setTabEnabled } from '../shared/tab-state';
+import { warmUpConnections } from './google-api';
+import { recognizeText } from './ocr/google-vision';
+import { ocrCache, translateImage } from './ocr/manager';
+import { requestTranslation, translateTexts, translationCache } from './translation/manager';
 
-chrome.runtime.onMessage.addListener(
-  (message: unknown, sender, sendResponse) => {
-    if (!isExtensionMessage(message)) return;
+// The API key is in storage.local: keep it out of reach of content scripts.
+void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 
-    handleMessage(message, sender)
-      .then(sendResponse)
-      .catch((err: Error) => sendResponse({ error: err.message }));
+let configPromise: Promise<{ settings: Awaited<ReturnType<typeof getSettings>>; key: string }> | null = null;
 
-    return true;
+/** Settings and key, read once and kept until they change. */
+function getConfig() {
+  configPromise ??= Promise.all([getApiKey(), getSettings()]).then(
+    ([key, settings]) => ({ key, settings }),
+    (err) => {
+      configPromise = null;
+      throw err;
+    },
+  );
+  return configPromise;
+}
+
+type Handlers = {
+  [K in keyof Requests]: (
+    message: Requests[K]['message'],
+    sender: chrome.runtime.MessageSender,
+  ) => Promise<Requests[K]['reply']>;
+};
+
+const handlers: Handlers = {
+  async GET_CONTEXT(_message, sender) {
+    const { settings, key } = await getConfig();
+    const tabId = sender.tab?.id;
+    const enabled = tabId === undefined ? false : await getTabEnabled(tabId, settings.enabled);
+    if (tabId !== undefined && sender.frameId === 0) void updateBadge(tabId, enabled);
+    if (enabled && key) warmUpConnections();
+    return { enabled, settings };
   },
-);
 
-async function handleMessage(
-  message: ExtensionMessage,
-  sender: chrome.runtime.MessageSender,
-): Promise<unknown> {
-  switch (message.type) {
-    case 'PING':
-      return { ok: true };
+  async TRANSLATE_TEXT({ texts, from, to }, sender) {
+    const { key } = await getConfig();
+    return {
+      translations: await translateTexts(texts, { from, to, key, urgent: true, persist: !sender.tab?.incognito }),
+    };
+  },
 
-    case 'GET_SETTINGS':
-      return getSettings();
+  async TRANSLATE_IMAGE(message, sender) {
+    const { key, settings } = await getConfig();
+    const result = await translateImage(message, {
+      key,
+      monthlyImageLimit: settings.monthlyImageLimit,
+      persist: !sender.tab?.incognito,
+    });
+    return result ? { result } : { needImage: true };
+  },
 
-    case 'GET_TAB_STATE': {
-      const tabId = sender.tab?.id;
-      if (tabId === undefined) return { enabled: false };
-      return { enabled: await getTabState(tabId) };
-    }
+  async SET_TAB_ENABLED({ tabId, enabled }) {
+    await setTabEnabled(tabId, enabled);
+    await updateBadge(tabId, enabled);
+    await sendToTab(tabId, { type: 'ENABLED_CHANGED', enabled });
+    return {};
+  },
 
-    case 'TRANSLATE_TEXT': {
-      const msg = message as TranslateTextMessage;
-      const settings = await getSettings();
-      const results = await translationManager.translate(
-        msg.units,
-        msg.from,
-        msg.to,
-        settings,
-      );
-      return { type: 'TRANSLATE_TEXT_RESULT', results };
-    }
+  async TEST_KEY({ key }) {
+    const check = (work: Promise<unknown>): Promise<ErrorInfo | null> => work.then(() => null, toErrorInfo);
+    const [translation, vision] = await Promise.all([
+      check(requestTranslation(['bonjour'], { from: 'fr', to: 'en', key })),
+      check(checkVision(key)),
+    ]);
+    if (!translation && !vision) await setLastError(null);
+    return { translation, vision };
+  },
 
-    case 'OCR_IMAGE': {
-      const msg = message as OcrImageMessage;
-      const settings = await getSettings();
-      const result = await ocrManager.processImage(
-        {
-          url: msg.url,
-          referer: msg.referer,
-          imageBase64: msg.imageBase64,
-          width: msg.width,
-          height: msg.height,
-          from: msg.from,
-          to: msg.to,
-        },
-        settings,
-      );
-      result.id = msg.id;
-      return { type: 'OCR_IMAGE_RESULT', result };
-    }
+  async CLEAR_CACHE() {
+    await Promise.all([ocrCache.clear(), translationCache.clear()]);
+    return {};
+  },
+};
 
-    case 'FETCH_IMAGE': {
-      const msg = message as FetchImageMessage;
-      return fetchImageBytes(msg.url, msg.referer);
-    }
+async function checkVision(key: string): Promise<void> {
+  const canvas = new OffscreenCanvas(64, 64);
+  canvas.getContext('2d');
+  await recognizeText(await encodeForOcr(canvas, 64, 64), 'auto', key);
+}
 
-    case 'TOGGLE_TAB': {
-      let tabId = sender.tab?.id;
-      if (tabId === undefined) {
-        const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-        tabId = active?.id;
-      }
-      if (tabId !== undefined) {
-        await setTabState(tabId, message.enabled);
-        await updateBadge(tabId, message.enabled);
-        await chrome.tabs.sendMessage(tabId, message).catch(() => {});
-      }
-      return { ok: true };
-    }
+/** Requests that only the extension's own pages may make. */
+const PRIVILEGED = new Set<RequestMessage['type']>(['SET_TAB_ENABLED', 'TEST_KEY', 'CLEAR_CACHE']);
 
-    default:
-      return { ok: true };
+chrome.runtime.onMessage.addListener((message: RequestMessage, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !Object.hasOwn(handlers, message?.type)) return;
+  const fromExtensionPage = sender.url?.startsWith(chrome.runtime.getURL('')) ?? false;
+  if (PRIVILEGED.has(message.type) && !fromExtensionPage) return;
+
+  const handler = handlers[message.type] as (m: RequestMessage, s: typeof sender) => Promise<unknown>;
+  handler(message, sender).then(sendResponse, (err: unknown) => {
+    const error = toErrorInfo(err);
+    if (needsUser(error.code)) void setLastError(error);
+    sendResponse({ error });
+  });
+  return true;
+});
+
+async function updateBadge(tabId: number, enabled: boolean): Promise<void> {
+  try {
+    await chrome.action.setBadgeText({ tabId, text: enabled ? 'ON' : '' });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#1a73e8' });
+  } catch {
+    // The tab closed in the meantime.
   }
 }
 
-async function updateBadge(tabId: number, enabled: boolean): Promise<void> {
-  await chrome.action.setBadgeText({
-    tabId,
-    text: enabled ? 'ON' : '',
-  });
-  await chrome.action.setBadgeBackgroundColor({
-    tabId,
-    color: '#1a73e8',
-  });
+async function sendToTab(tabId: number, message: PageMessage): Promise<void> {
+  // Tabs without a content script (chrome:// pages, the Web Store) reject.
+  await chrome.tabs.sendMessage(tabId, message).catch(() => {});
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' && changes.settings) {
-    chrome.tabs.query({}, (tabs) => {
-      for (const tab of tabs) {
-        if (tab.id) {
-          chrome.tabs.sendMessage(tab.id, { type: 'SETTINGS_UPDATED' }).catch(() => {});
-        }
-      }
-    });
-  }
+  if (!isSettingsChange(changes, area)) return;
+  configPromise = null;
+  void (async () => {
+    await setLastError(null);
+    for (const tab of await chrome.tabs.query({})) {
+      if (tab.id !== undefined) void sendToTab(tab.id, { type: 'SETTINGS_CHANGED' });
+    }
+  })();
 });
 
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  if (changeInfo.status === 'complete') {
-    const settings = await getSettings();
-    await updateBadge(tabId, settings.enabled);
-  }
+chrome.tabs.onRemoved.addListener((tabId) => void setTabEnabled(tabId, null));
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  void (async () => {
+    const key = await getApiKey(); // Also moves a version 1 key out of synced storage.
+    if (reason === 'install' && !key) await chrome.runtime.openOptionsPage();
+    if (reason === 'update') await removeVersion1Cache();
+  })();
 });
+
+/** Version 1 cached in storage.local without ever evicting, until the quota made OCR fail. */
+async function removeVersion1Cache(): Promise<void> {
+  const keys = Object.keys(await chrome.storage.local.get(null));
+  const old = keys.filter((key) => /^(ocr|translation):/.test(key));
+  if (old.length > 0) await chrome.storage.local.remove(old);
+}

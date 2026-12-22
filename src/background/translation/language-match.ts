@@ -10,6 +10,8 @@ export function isLikelyTargetLanguage(text: string, target: string): boolean {
 
   switch (normalizedTarget) {
     case 'zh':
+      // Japanese mixes the same characters with kana, which Chinese never uses.
+      if (/[\u3040-\u30ff]/.test(sample)) return false;
       return countMatches(sample, /[\u3400-\u9fff]/g) >= 2;
     case 'ja':
       return countMatches(sample, /[\u3040-\u30ff]/g) >= 1;
