@@ -19,6 +19,8 @@ export interface TranslateOptions {
 
 export const translationCache = new PersistentCache<string>('translation', { memory: 5_000, disk: 50_000 });
 const queue = new RequestQueue({ concurrency: 8, perSecond: 20 });
+/** Texts being translated right now, so that asking twice is never billed twice. */
+const inFlight = new Map<string, Promise<string>>();
 
 const baseLanguage = (code: string) => code.toLowerCase().split('-')[0];
 
@@ -33,22 +35,31 @@ export async function translateTexts(texts: string[], options: TranslateOptions)
   const cached = await translationCache.getMany([...wanted].map(cacheKey));
   const translations = new Map<string, string>();
   const missing: string[] = [];
+  const underway: Array<Promise<unknown>> = [];
   for (const text of wanted) {
     const hit = cached.get(cacheKey(text));
-    if (hit === undefined) missing.push(text);
-    else translations.set(text, hit);
+    const running = inFlight.get(cacheKey(text));
+    if (hit !== undefined) translations.set(text, hit);
+    else if (running) underway.push(running.then((translated) => translations.set(text, translated)));
+    else missing.push(text);
   }
 
-  await Promise.all(
-    toBatches(missing).map(async (batch) => {
-      const translated = await queue.run(() => requestTranslation(batch, options), options.urgent);
-      batch.forEach((text, i) => translations.set(text, translated[i]));
+  for (const batch of toBatches(missing)) {
+    const request = queue.run(() => requestTranslation(batch, options), options.urgent).then((translated) => {
       translationCache.set(
         batch.map((text, i) => [cacheKey(text), translated[i]]),
         options,
       );
-    }),
-  );
+      return translated;
+    });
+    batch.forEach((text, i) => {
+      const one = request.then((translated) => translated[i]);
+      inFlight.set(cacheKey(text), one);
+      underway.push(one.then((translated) => translations.set(text, translated)));
+      void one.catch(() => {}).finally(() => inFlight.delete(cacheKey(text)));
+    });
+  }
+  await Promise.all(underway);
 
   return texts.map((text) => {
     const translated = translations.get(text);

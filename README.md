@@ -6,7 +6,7 @@ A Chrome extension that translates web pages as you scroll, including the text i
 
 <img src="docs/comic-after.png" width="380" alt="A comic page whose speech bubbles have been translated from vertical Japanese to English">
 
-- **Text inside images.** Reads images with Google Cloud Vision and puts the translation in the speech bubble. Drag a box's edge to resize it.
+- **Text inside images.** Reads images with Google Cloud Vision and puts the translation in the speech bubble. On artwork, only the letters are removed and the picture behind them is rebuilt. Drag a box's edge to resize it.
 - **Ready before you scroll to it.** Images are translated a few screens ahead, and pages you have seen come from a local cache.
 - **Pages stay intact.** Text is swapped in place, layout is not touched, and turning translation off puts everything back.
 - **Works on modern sites.** Follows content added while you browse, shadow DOM, and comic readers that swap images.
@@ -21,7 +21,17 @@ Needs Chrome 125 or later, or another Chromium browser of that age.
 3. Click **Load unpacked** and choose the extracted folder.
 4. The settings page opens. Paste your [Google API key](#get-a-google-api-key) and click **Save and test**.
 
-To update, replace the folder's contents with the new version and click the reload icon on `chrome://extensions`.
+### Update
+
+**Automatically, on Windows.** Download [update.ps1](https://github.com/oOBoomberOo/live-translate/releases/latest/download/update.ps1), open PowerShell in the folder you saved it to, and run it with the folder you chose in step 3:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\update.ps1 -Install -Folder "C:\path\to\live-translate"
+```
+
+It adds a scheduled task that checks for a new release when you sign in and every six hours, and replaces the files in that folder. The extension then restarts itself once no tab is being translated, or when Chrome next starts. Run it with `-Uninstall` to stop. If you leave out `-Folder`, it installs the extension in `%LOCALAPPDATA%\Live Translate\extension`.
+
+**By hand.** The popup says when a new version is out. Replace the folder's contents with it and click the reload icon on `chrome://extensions`.
 
 ## Use
 
@@ -118,14 +128,13 @@ Treat the API key like a password. Do not share it publicly or commit it to GitH
 
 `npm run benchmark` opens a comic reader with eight 1400 × 2000 pages and measures the time from a page being visible to its translation being visible, scrolling on every 2.5 seconds.
 
-| Seconds until the translation shows | 1.0 | 2.0 |
+| Seconds until the translation shows | 1.0 | 2.1 |
 |---|---|---|
 | First page, right after opening the site | 4.2 | 2.4 |
-| Following pages | 0.5 to 6.8 | 0 (already there) |
-| First page on a second visit | 0.4 | under 0.1 |
+| Following pages | 0.9 to 6.8 | 0 (already there) |
+| First page on a second visit | 0.5 | under 0.1 |
 
-
-Google and the network are simulated so that runs can be compared: 600 ms for reading an image, 120 ms for translation, 50 Mbps down and 20 Mbps up. Real waits depend on your connection and on Google.
+Google and the network are simulated so that runs can be compared: 600 ms for reading an image, 120 ms for translation, 50 Mbps down and 20 Mbps up. Real waits depend on your connection and on Google. The text here sits in speech bubbles. Rebuilding artwork behind other text takes extra time: about 0.4 seconds for a page with six large captions, less for typical ones.
 
 ## Develop
 

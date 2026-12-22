@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PersistentCache } from '../src/background/cache';
 import { callGoogle, describeGoogleError } from '../src/background/google-api';
+import { eraseLettering } from '../src/background/ocr/erase';
 import { findFreeSpace, type Pixels } from '../src/background/ocr/free-space';
 import { paragraphText, recognizeText, toBoxes } from '../src/background/ocr/google-vision';
 import { RequestQueue } from '../src/background/request-queue';
@@ -182,7 +183,7 @@ describe('finding the bubble', () => {
 
   it.each([255, 0])('uses the space up to the outline (background %i)', (background) => {
     const space = findFreeSpace(lettering, bubble(background));
-    expect(space?.color).toEqual([background, background, background]);
+    expect(space).toMatchObject({ color: [background, background, background], plain: true });
     for (const rect of space!.rects) {
       expect(rect.width).toBeGreaterThan(80);
       expect(rect.x).toBeGreaterThanOrEqual(50);
@@ -195,5 +196,64 @@ describe('finding the bubble', () => {
     const pixels = bubble(255);
     for (let i = 0; i < pixels.data.length; i += 4) pixels.data.fill((i * 7919) % 256, i, i + 3);
     expect(findFreeSpace(lettering, pixels)).toBeUndefined();
+  });
+});
+
+describe('eraseLettering', () => {
+  const width = 160;
+  const height = 200;
+  const region = { x: 60, y: 40, width: 40, height: 120 };
+
+  type Shade = (x: number, y: number) => number;
+  /** Three crosses with an outline, standing in for a column of characters. */
+  const lettering =
+    (ink: number, outline: number | null, artwork: Shade): Shade =>
+    (x, y) => {
+      const dx = Math.abs(x - 80);
+      const dy = Math.abs(((y - 40 + 400) % 40) - 20);
+      const within = (by: number) => y >= 40 && y < 160 && ((dx <= 2 + by && dy <= 13 + by) || (dy <= 2 + by && dx <= 13 + by));
+      if (within(0)) return ink;
+      return outline !== null && within(3) ? outline : artwork(x, y);
+    };
+  const paint = (shade: Shade) => {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) data.fill(shade(i % width, Math.floor(i / width)), i * 4, i * 4 + 3);
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+    return { data, width, height };
+  };
+  const gradient: Shade = (x, y) => 90 + x * 0.4 + y * 0.4;
+  const screentone: Shade = (x, y) => (x % 6 < 2 && y % 6 < 2 ? 70 : 235);
+
+  it.each([
+    ['black with a white outline', 10, 250],
+    ['white with a black outline', 250, 10],
+    ['plain black', 10, null],
+  ])('restores a gradient under %s lettering', (_name, ink, outline) => {
+    const picture = paint(lettering(ink, outline, gradient));
+    const { data } = eraseLettering(picture, region, 40);
+    let worst = 0;
+    let touched = 0;
+    for (let i = 0; i < width * height; i++) {
+      const alpha = data[i * 4 + 3] / 255;
+      if (alpha) touched += 1;
+      const shown = data[i * 4] * alpha + picture.data[i * 4] * (1 - alpha);
+      worst = Math.max(worst, Math.abs(shown - gradient(i % width, Math.floor(i / width))));
+    }
+    expect(worst).toBeLessThan(25);
+    // The artwork between and around the letters is the original.
+    expect(touched).toBeLessThan(region.width * region.height * 0.9);
+  });
+
+  it('continues a screentone pattern instead of smearing it', () => {
+    const { data } = eraseLettering(paint(lettering(10, 250, screentone)), region, 40);
+    let dots = 0;
+    let gaps = 0;
+    for (let i = 0; i < width * height; i++) {
+      if (data[i * 4 + 3] !== 255) continue;
+      if (data[i * 4] < 120) dots += 1;
+      if (data[i * 4] > 200) gaps += 1;
+    }
+    expect(dots / (dots + gaps)).toBeGreaterThan(0.06);
+    expect(dots / (dots + gaps)).toBeLessThan(0.17); // 4 of every 36 pixels in the pattern.
   });
 });

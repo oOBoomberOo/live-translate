@@ -27,6 +27,6 @@ export default defineManifest({
       all_frames: true,
     },
   ],
-  permissions: ['storage', 'declarativeNetRequestWithHostAccess'],
+  permissions: ['alarms', 'storage', 'declarativeNetRequestWithHostAccess'],
   host_permissions: ['<all_urls>'],
 });

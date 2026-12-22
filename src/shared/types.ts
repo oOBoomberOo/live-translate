@@ -6,11 +6,26 @@ export interface OcrBox {
   height: number;
   confidence: number;
   space?: FreeSpace;
+  patch?: Patch;
+}
+
+/** Artwork rebuilt where the lettering was, in image pixels. Transparent everywhere else. */
+export interface Patch {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Base64 image file. */
+  data: string;
+  /** Whether white text reads better on it than black. */
+  dark: boolean;
 }
 
 /** Plain background around a region, in image pixels. Absent when the text sits on artwork. */
 export interface FreeSpace {
   color: [number, number, number];
+  /** Nothing but that colour surrounds the lettering, so painting over all of it goes unnoticed. */
+  plain: boolean;
   /** Alternatives of different proportions, each centred on the region. */
   rects: Array<{ x: number; y: number; width: number; height: number }>;
 }

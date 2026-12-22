@@ -5,7 +5,7 @@ import { pageReady } from './dom-utils';
 import { preferOcrSourceUrl, shouldDeferImageOcr } from './image-display';
 import { showImageStatus } from './image-status';
 import { ExtensionGoneError, request } from './messaging';
-import { OverlayLayer } from './overlay-layer';
+import { decodePatches, OverlayLayer } from './overlay-layer';
 
 /** Fast results never flash a spinner. */
 const STATUS_DELAY_MS = 250;
@@ -174,9 +174,9 @@ export class ImageTranslator {
 
     try {
       const result = await this.requestTranslation(img, src, job.urgent);
-      await Promise.all([pageReady, untilPainting(img, isCurrent)]);
+      const [patches] = await Promise.all([decodePatches(result), pageReady, untilPainting(img, isCurrent)]);
       if (!isCurrent()) return;
-      if (result.boxes.length > 0) this.layers.set(img, new OverlayLayer(img, result, this.settings.targetLang));
+      if (result.boxes.length > 0) this.layers.set(img, new OverlayLayer(img, result, patches, this.settings.targetLang));
       img.setAttribute('data-lt-done', 'true');
       job.state = 'done';
     } catch (err) {

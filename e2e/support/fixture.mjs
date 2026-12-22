@@ -57,7 +57,7 @@ function crc32(data) {
  * A browser with the extension, a stand-in for Google, and helpers to serve pages.
  * `readings` maps image bytes to the paragraphs Vision should report for them.
  */
-export async function setUp({ settings = {}, apiKey = 'test-key', translations = {}, visionMs = 30 } = {}) {
+export async function setUp({ settings = {}, apiKey = 'test-key', translations = {}, visionMs = 30, extension = EXTENSION } = {}) {
   const readings = new Map();
   const dictionary = { ...DICTIONARY, ...translations };
   const google = await startFakeGoogle({
@@ -65,7 +65,7 @@ export async function setUp({ settings = {}, apiKey = 'test-key', translations =
     ocr: (_bytes, sha) => readings.get(sha) ?? {},
     translate: (text) => dictionary[text] ?? `?? ${text}`,
   });
-  const ext = await launchExtension(EXTENSION, google.port);
+  const ext = await launchExtension(extension, google.port);
   const sites = [];
 
   const configure = (changes, key) =>

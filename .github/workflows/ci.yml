@@ -34,9 +34,18 @@ jobs:
           path: release/live-translate.zip
           if-no-files-found: error
 
+  windows-updater:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Windows PowerShell 5.1, which every Windows computer has.
+      - run: ./windows/test.ps1
+        shell: powershell
+
   # Publishes a release whenever main carries a version in package.json that has none yet.
   release:
-    needs: test
+    needs: [test, windows-updater]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -59,4 +68,4 @@ jobs:
           fi
           awk -v heading="## $version" '$0 == heading {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
-          gh release create "v$version" live-translate.zip --target "$GITHUB_SHA" --title "Live Translate $version" --notes-file notes.md
+          gh release create "v$version" live-translate.zip windows/update.ps1 --target "$GITHUB_SHA" --title "Live Translate $version" --notes-file notes.md

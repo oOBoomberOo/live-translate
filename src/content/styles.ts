@@ -18,26 +18,24 @@ const CSS = `
     align-items: center;
     justify-content: center;
     text-align: center;
-    overflow: hidden;
-    contain: layout paint style;
+    contain: layout style;
     line-height: 1.1;
     color: #111;
-    background: rgba(255, 255, 255, 0.28);
-    -webkit-backdrop-filter: blur(10px) saturate(1.05);
-    backdrop-filter: blur(10px) saturate(1.05);
     box-sizing: border-box;
     padding: 1px 2px;
     pointer-events: none;
     font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
     font-weight: 600;
     letter-spacing: 0.01em;
-    text-shadow:
-      0 0 3px rgba(255, 255, 255, 0.95),
-      0 1px 2px rgba(255, 255, 255, 0.8);
+    /* The outline that comics give lettering on artwork. */
+    -webkit-text-stroke: 0.22em var(--lt-outline, #fff);
+    paint-order: stroke fill;
+    stroke-linejoin: round;
   }
   .lt-overlay-cover { all: initial; position: absolute; border-radius: 3px; }
-  .lt-overlay--covered { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; text-shadow: none; }
-  .lt-overlay--light { color: #fff; }
+  .lt-overlay--light { color: #fff; -webkit-text-stroke-color: var(--lt-outline, #111); }
+  /* The picture could not be examined, so there is nothing to hide the lettering with. */
+  .lt-overlay--boxed { background: rgba(255, 255, 255, 0.92); }
   .lt-overlay-text {
     display: block;
     box-sizing: border-box;

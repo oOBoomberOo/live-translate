@@ -7,9 +7,12 @@ import { warmUpConnections } from './google-api';
 import { recognizeText } from './ocr/google-vision';
 import { ocrCache, translateImage } from './ocr/manager';
 import { requestTranslation, translateTexts, translationCache } from './translation/manager';
+import { watchForUpdates } from './updates';
 
 // The API key is in storage.local: keep it out of reach of content scripts.
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+
+watchForUpdates();
 
 let configPromise: Promise<{ settings: Awaited<ReturnType<typeof getSettings>>; key: string }> | null = null;
 
