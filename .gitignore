@@ -6,3 +6,4 @@ dist/
 .e2e-chrome-profile/
 .visual-chrome-profile/
 e2e/visual-results/
+release/

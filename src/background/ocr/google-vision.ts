@@ -1,177 +1,124 @@
-import type { OcrBox, OcrResult } from '../../shared/types';
-import type { Settings } from '../../shared/messages';
+import { AppError } from '../../shared/errors';
+import { toBase64, type PreparedImage } from '../../shared/image-prep';
 import { groupOcrBoxes, mergeVerticalBubbleColumns } from '../../shared/ocr-group';
+import type { OcrBox, OcrResult } from '../../shared/types';
+import { callGoogle, describeGoogleError } from '../google-api';
 
-type VisionVertex = { x?: number; y?: number };
+/** Leaves out per-letter geometry, which is most of a full response. */
+const FIELDS =
+  'responses(error,textAnnotations(description,boundingPoly),fullTextAnnotation/pages(blocks/paragraphs(' +
+  'boundingBox,confidence,words/symbols(text,property/detectedBreak/type))))';
+const ENDPOINT = 'https://vision.googleapis.com/v1/images:annotate';
+let trimResponses = true;
 
-export async function runGoogleVisionOcr(
-  imageData: ArrayBuffer,
-  settings: Settings,
-): Promise<OcrResult> {
-  const key = settings.apiKeys.google;
-  if (!key) throw new Error('Google Cloud API key not configured');
+interface Polygon {
+  vertices?: Array<{ x?: number; y?: number }>;
+}
 
-  if (!imageData || imageData.byteLength < 32) {
-    throw new Error('Google Vision: empty image buffer');
+export interface VisionParagraph {
+  boundingBox?: Polygon;
+  confidence?: number;
+  words?: Array<{
+    symbols?: Array<{ text?: string; property?: { detectedBreak?: { type?: string } } }>;
+  }>;
+}
+
+export interface VisionAnnotation {
+  error?: { code?: number; message?: string };
+  fullTextAnnotation?: { pages?: Array<{ blocks?: Array<{ paragraphs?: VisionParagraph[] }> }> };
+  textAnnotations?: Array<{ description?: string; boundingPoly?: Polygon }>;
+}
+
+/** The trimmed response only saves time, so images must still be read if Google ever rejects the trimming. */
+async function annotate(body: unknown, key: string): Promise<{ responses?: VisionAnnotation[] }> {
+  if (!trimResponses) return callGoogle(ENDPOINT, body, key);
+  try {
+    return await callGoogle(`${ENDPOINT}?fields=${encodeURIComponent(FIELDS)}`, body, key);
+  } catch (err) {
+    if (!(err instanceof AppError) || err.status !== 400) throw err;
+    const response = await callGoogle<{ responses?: VisionAnnotation[] }>(ENDPOINT, body, key);
+    trimResponses = false;
+    return response;
   }
+}
 
-  const base64 = arrayBufferToBase64(imageData);
-  if (!base64) {
-    throw new Error('Google Vision: failed to encode image as base64');
-  }
-
-  const response = await fetch(
-    `https://vision.googleapis.com/v1/images:annotate?key=${key}`,
+export async function recognizeText(image: PreparedImage, sourceLang: string, key: string): Promise<OcrResult> {
+  const response = await annotate(
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requests: [
-          {
-            image: { content: base64 },
-            // Document text gives paragraph/block structure — better for manga bubbles
-            features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
-            imageContext: {
-              languageHints: inferLanguageHints(settings),
-            },
-          },
-        ],
-      }),
+      requests: [
+        {
+          image: { content: toBase64(image.bytes) },
+          // Document text gives paragraph/block structure — better for manga bubbles.
+          features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
+          imageContext: { languageHints: languageHints(sourceLang) },
+        },
+      ],
     },
+    key,
   );
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Google Vision error: ${response.status} ${err}`);
+  const annotation = response.responses?.[0] ?? {};
+  // Vision reports a failed image inside a successful response. It must not be cached as "no text".
+  if (annotation.error) {
+    if (annotation.error.code === 3) throw new AppError('image', 'Google could not read this image');
+    throw describeGoogleError(annotation.error.code === 8 ? 429 : 500, { error: annotation.error });
   }
+  return { boxes: toBoxes(annotation), imageWidth: image.width, imageHeight: image.height };
+}
 
-  const data = (await response.json()) as {
-    responses: Array<{
-      fullTextAnnotation?: {
-        pages?: Array<{
-          width?: number;
-          height?: number;
-          blocks?: Array<{
-            paragraphs?: Array<{
-              boundingBox?: { vertices?: VisionVertex[] };
-              confidence?: number;
-              words?: Array<{
-                symbols?: Array<{ text: string; confidence?: number }>;
-                boundingBox?: { vertices?: VisionVertex[] };
-              }>;
-            }>;
-          }>;
-        }>;
-      };
-      textAnnotations?: Array<{
-        description: string;
-        boundingPoly?: { vertices: VisionVertex[] };
-      }>;
-    }>;
-  };
-
-  const annotation = data.responses[0];
-  const page = annotation?.fullTextAnnotation?.pages?.[0];
-  let imageWidth = page?.width ?? 0;
-  let imageHeight = page?.height ?? 0;
-  let boxes: OcrBox[] = [];
-
+export function toBoxes(annotation: VisionAnnotation): OcrBox[] {
   // Prefer Vision's paragraph-level boxes. Regrouping horizontal paragraphs can
   // bridge separate speech bubbles, but vertical JP columns inside one bubble
   // must be merged or English overlays become letter-thin strips.
-  if (page?.blocks) {
-    for (const block of page.blocks) {
-      for (const paragraph of block.paragraphs ?? []) {
-        const text = paragraphToText(paragraph);
-        if (!text.trim()) continue;
-        const bounds = verticesToBox(paragraph.boundingBox?.vertices);
-        if (!bounds) continue;
-        boxes.push({
-          text,
-          ...bounds,
-          confidence: Math.round((paragraph.confidence ?? 0.9) * 100),
-        });
-      }
-    }
-    boxes = mergeVerticalBubbleColumns(boxes);
-  }
+  const paragraphs = (annotation.fullTextAnnotation?.pages?.[0]?.blocks ?? [])
+    .flatMap((block) => block.paragraphs ?? [])
+    .flatMap((paragraph): OcrBox[] => {
+      const text = paragraphText(paragraph);
+      const bounds = polygonBounds(paragraph.boundingBox);
+      if (!text || !bounds) return [];
+      return [{ text, ...bounds, confidence: Math.round((paragraph.confidence ?? 0.9) * 100) }];
+    });
+  if (paragraphs.length > 0) return mergeVerticalBubbleColumns(paragraphs);
 
-  // Fallback: first annotation is full text; remaining are words, so only this
-  // path needs spatial grouping.
-  if (boxes.length === 0 && annotation?.textAnnotations && annotation.textAnnotations.length > 1) {
-    for (const item of annotation.textAnnotations.slice(1)) {
-      const bounds = verticesToBox(item.boundingPoly?.vertices);
-      if (!bounds) continue;
-      boxes.push({
-        text: item.description,
-        ...bounds,
-        confidence: 90,
-      });
-    }
-    boxes = mergeVerticalBubbleColumns(groupOcrBoxes(boxes));
-  }
-
-  // Infer page size from boxes if Vision omitted it
-  if ((!imageWidth || !imageHeight) && boxes.length > 0) {
-    imageWidth = Math.max(...boxes.map((b) => b.x + b.width), imageWidth);
-    imageHeight = Math.max(...boxes.map((b) => b.y + b.height), imageHeight);
-  }
-
-  return { boxes, imageWidth, imageHeight, source: 'google-vision' };
+  // Fallback: the first annotation is the full text, the rest are single words.
+  const words = (annotation.textAnnotations ?? []).slice(1).flatMap((item): OcrBox[] => {
+    const bounds = polygonBounds(item.boundingPoly);
+    return bounds ? [{ text: item.description ?? '', ...bounds, confidence: 90 }] : [];
+  });
+  return mergeVerticalBubbleColumns(groupOcrBoxes(words));
 }
 
-function paragraphToText(paragraph: {
-  words?: Array<{ symbols?: Array<{ text: string }> }>;
-}): string {
-  const parts: string[] = [];
-  for (const word of paragraph.words ?? []) {
-    let w = '';
-    for (const sym of word.symbols ?? []) {
-      w += sym.text ?? '';
-    }
-    if (w) parts.push(w);
+/** Rebuild a paragraph using the breaks Vision detected, so punctuation and Korean keep their spacing. */
+export function paragraphText(paragraph: VisionParagraph): string {
+  const words = paragraph.words ?? [];
+  const plain = words.map((word) => (word.symbols ?? []).map((s) => s.text ?? '').join(''));
+  // Chinese and Japanese do not separate words, and a line break is not a space either.
+  if (/[\u3040-\u30ff\u3400-\u9fff]/.test(plain.join(''))) return plain.join('').trim();
+
+  let text = '';
+  let sawBreak = false;
+  for (const symbol of words.flatMap((word) => word.symbols ?? [])) {
+    text += symbol.text ?? '';
+    const type = symbol.property?.detectedBreak?.type;
+    if (!type) continue;
+    sawBreak = true;
+    if (type !== 'HYPHEN') text += ' ';
   }
-  // CJK often has no spaces between "words"
-  const joined = parts.join('');
-  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(joined)) {
-    return parts.join('');
-  }
-  return parts.join(' ');
+  return (sawBreak ? text : plain.join(' ')).trim();
 }
 
-function verticesToBox(
-  vertices: VisionVertex[] | undefined,
-): { x: number; y: number; width: number; height: number } | null {
-  if (!vertices || vertices.length < 2) return null;
+function polygonBounds(polygon: Polygon | undefined) {
+  const vertices = polygon?.vertices ?? [];
+  if (vertices.length < 2) return null;
   const xs = vertices.map((v) => v.x ?? 0);
   const ys = vertices.map((v) => v.y ?? 0);
   const x = Math.min(...xs);
   const y = Math.min(...ys);
   const width = Math.max(...xs) - x;
   const height = Math.max(...ys) - y;
-  if (width <= 0 || height <= 0) return null;
-  return { x, y, width, height };
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-function inferLanguageHints(settings: Settings): string[] {
-  const hints = new Set<string>();
-  if (settings.sourceLang && settings.sourceLang !== 'auto') {
-    hints.add(settings.sourceLang);
-  }
-  // Common for manga / East Asian comics
-  hints.add('zh');
-  hints.add('ja');
-  hints.add('en');
-  return [...hints];
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
+export function languageHints(sourceLang: string): string[] {
+  // Chinese, Japanese and English are the common cases for comics.
+  return [...new Set([...(sourceLang === 'auto' ? [] : [sourceLang]), 'zh', 'ja', 'en'])];
 }

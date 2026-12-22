@@ -1,58 +1,45 @@
-# Live Translate Chrome Extension
+# Live Translate
 
-Live-translate websites as you scroll. Replaces visible DOM text in place and overlays translated text on text found inside images via OCR.
+A Chrome extension that translates web pages as you scroll, including the text inside images and comics.
 
-## Features
+[![CI](https://github.com/oOBoomberOo/live-translate/actions/workflows/ci.yml/badge.svg)](https://github.com/oOBoomberOo/live-translate/actions/workflows/ci.yml)
 
-- **Scroll-triggered translation** — translates content as it enters the viewport
-- **In-place DOM replacement** — preserves layout while swapping text
-- **Image OCR** — Google Cloud Vision
-- **Translation** — Google Cloud Translation
-- **SPA support** — MutationObserver picks up dynamically added content
-- **Shadow DOM** — walks into shadow roots
-- **Per-tab toggle** — enable/disable from the popup
+<img src="docs/comic-after.png" width="380" alt="A comic page whose speech bubbles have been translated from vertical Japanese to English">
 
-## Setup
+- **Text inside images.** Reads images with Google Cloud Vision and puts the translation in the speech bubble. Drag a box's edge to resize it.
+- **Ready before you scroll to it.** Images are translated a few screens ahead, and pages you have seen come from a local cache.
+- **Pages stay intact.** Text is swapped in place, layout is not touched, and turning translation off puts everything back.
+- **Works on modern sites.** Follows content added while you browse, shadow DOM, and comic readers that swap images.
+- **You stay in control of cost.** Uses your own Google API key, shows this month's usage, and can stop at a limit.
 
-### 1. Install dependencies
+## Install
 
-```bash
-npm install
-node scripts/generate-icons.mjs
-```
+Needs Chrome 125 or later, or another Chromium browser of that age.
 
-### 2. Build
+1. Download **live-translate.zip** from the [latest release](https://github.com/oOBoomberOo/live-translate/releases/latest) and extract it to a folder you will keep.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the extracted folder.
+4. The settings page opens. Paste your [Google API key](#get-a-google-api-key) and click **Save and test**.
 
-```bash
-npm run build
-```
+To update, replace the folder's contents with the new version and click the reload icon on `chrome://extensions`.
 
-For development with hot reload:
+## Use
 
-```bash
-npm run dev
-```
+Open a page, click the Live Translate icon, choose the languages and turn on the switch. The switch applies to the current tab. To translate every tab, turn on **Translate every tab automatically** in Settings.
 
-### 3. Load in Chrome
+Small thumbnails are skipped until you enlarge them.
 
-1. Open `chrome://extensions`
-2. Enable **Developer mode**
-3. Click **Load unpacked**
-4. Select the `dist` folder
+| Setting | What it does |
+|---------|--------------|
+| Translate every tab automatically | Starts new tabs with translation on |
+| Translate text inside images | Turns image reading on or off |
+| Read ahead | Translates images before you reach them. Images you never scroll to still count toward your Google usage |
+| Stop reading images after | Monthly limit on images sent to Google |
+| Never translate these sites | Sites, with their subdomains, to leave alone |
 
-## Configuration
+See [PRIVACY.md](PRIVACY.md) for what is sent where.
 
-Click the extension icon to toggle translation and pick source/target languages. Open **Settings** for:
-
-| Setting | Description |
-|---------|-------------|
-| Google API key | One key for Cloud Translation and Cloud Vision |
-| Image translation | Enable/disable OCR on images |
-| Site blocklist | Domains where translation is disabled |
-
-See [How to get an API key](#how-to-get-an-api-key) below if you do not have a key yet.
-
-## How to get an API key
+## Get a Google API key
 
 This extension needs a **Google API key** — a password-like string that lets the extension call Google’s translation and image-reading services. You do not need to be a developer. Follow the steps below carefully.
 
@@ -111,8 +98,8 @@ This extension needs a **Google API key** — a password-like string that lets t
 
 9. **Paste the key into the extension**  
    - In Chrome, click the Live Translate extension icon → **Settings**.  
-   - Paste the key into the **API Key** field.  
-   - Click **Save Settings**.
+   - Paste the key under **Google API key**.  
+   - Click **Save and test**. It checks text and images separately and says what is missing.
 
 You only need **one** key. The same key is used for both translation and image OCR.
 
@@ -127,42 +114,46 @@ You only need **one** key. The same key is used for both translation and image O
 
 Treat the API key like a password. Do not share it publicly or commit it to GitHub.
 
-## Usage
+## Speed
 
-1. Navigate to any webpage
-2. Click the extension icon and enable the toggle
-3. The page reloads and begins translating as you scroll
-4. Toggle off to restore original text
+`npm run benchmark` opens a comic reader with eight 1400 × 2000 pages and measures the time from a page being visible to its translation being visible, scrolling on every 2.5 seconds.
 
-## Testing
+| Seconds until the translation shows | 1.0 | 2.0 |
+|---|---|---|
+| First page, right after opening the site | 4.2 | 2.4 |
+| Following pages | 0.5 to 6.8 | 0 (already there) |
+| First page on a second visit | 0.4 | under 0.1 |
+
+
+Google and the network are simulated so that runs can be compared: 600 ms for reading an image, 120 ms for translation, 50 Mbps down and 20 Mbps up. Real waits depend on your connection and on Google.
+
+## Develop
+
+Needs Node 22.12 or later.
 
 ```bash
-# Automated fixture e2e (mock translate + mock OCR, no API key)
-npm run test:e2e
-
-# Visual QA on live sites (requires Google API key)
-# Copy .env.example to .env and set GOOGLE_API_KEY=
-npm run test:visual
+npm ci
+npm run dev        # rebuilds on change; load the dist folder in Chrome
+npm test           # unit tests
+npm run test:e2e   # browser tests against dist/, with a local stand-in for Google
+npm run package    # builds release/live-translate.zip
 ```
 
-## Project structure
+The browser tests need no API key. Run `npx playwright install chromium` once, or set `CHROME_PATH` to a Chromium or Chrome for Testing binary. `npm run test:visual` checks live sites with your own key from `.env` (see `.env.example`).
 
 ```
 src/
-├── background/     Service worker, translation & OCR managers
-├── content/        Content scripts (scroll observer, text/image handling)
-├── popup/          Extension popup UI
-├── options/        Settings page
-└── shared/         Types, messages, settings helpers
+├── background/   service worker: Google APIs, cache, image download, usage
+├── content/      runs in pages: finding content, replacing text, overlays
+├── popup/        toolbar popup
+├── options/      settings page
+└── shared/       settings, messages, image preparation, OCR grouping
 ```
 
-## Development
+### Release
 
-```bash
-npm run dev    # Watch mode — reload extension after changes
-npm run build  # Production build to dist/
-```
+Every pull request is tested by GitHub Actions. To release, raise `version` in `package.json` (`npm version minor --no-git-tag-version`), add a matching section to `CHANGELOG.md`, and merge to `main`. The workflow tests it, tags it and publishes the zip.
 
 ## License
 
-MIT
+[MIT](LICENSE)

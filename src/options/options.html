@@ -3,45 +3,64 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Translate Settings</title>
+  <title>Live Translate settings</title>
+  <link rel="stylesheet" href="../shared/ui.css" />
   <link rel="stylesheet" href="./options.css" />
 </head>
 <body>
-  <div class="container">
-    <h1>Live Translate Settings</h1>
+  <main>
+    <h1>Live Translate settings</h1>
 
     <section>
-      <h2>Google Cloud</h2>
-      <div class="field">
-        <label for="googleKey">API Key</label>
-        <input type="password" id="googleKey" placeholder="AIza..." />
-        <p class="hint">
-          One key for Cloud Translation and Cloud Vision. Enable both APIs in Google Cloud Console.
-        </p>
+      <h2>Google API key</h2>
+      <p class="hint">
+        One key covers text and images. It needs Cloud Translation API and Cloud Vision API turned on.
+        <a href="https://github.com/oOBoomberOo/live-translate#get-a-google-api-key" target="_blank" rel="noreferrer">How to get a key</a>
+      </p>
+      <div class="row">
+        <input type="password" id="googleKey" aria-label="Google API key" autocomplete="off" spellcheck="false" placeholder="AIza…" />
+        <button type="button" id="saveKey">Save and test</button>
       </div>
+      <p id="keyStatus" class="hint" role="status"></p>
+      <p class="hint">The key stays on this computer and is only sent to Google. Each test uses one image read.</p>
     </section>
 
     <section>
-      <h2>Image OCR</h2>
-      <div class="field">
-        <label>
-          <input type="checkbox" id="translateImages" />
-          Translate text in images (Google Vision)
-        </label>
-      </div>
+      <h2>Translation</h2>
+      <label class="check">
+        <input type="checkbox" id="enabled" />
+        <span>Translate every tab automatically<small>When off, turn it on per tab from the toolbar button.</small></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="translateImages" />
+        <span>Translate text inside images</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="readAhead" />
+        <span>Read ahead<small>Translates images a few screens before you reach them, so the text is already there. Images you never scroll to still count toward your Google usage.</small></span>
+      </label>
     </section>
 
     <section>
-      <h2>Site Blocklist</h2>
+      <h2>Usage this month</h2>
+      <p id="usage"></p>
       <div class="field">
-        <label for="blocklist">Blocked domains (one per line)</label>
-        <textarea id="blocklist" rows="4" placeholder="example.com"></textarea>
+        <label for="monthlyImageLimit">Stop reading images after</label>
+        <input type="number" id="monthlyImageLimit" min="0" step="100" />
+        <p class="hint">Images per month. 0 means no limit. Check <a href="https://cloud.google.com/vision/pricing" target="_blank" rel="noreferrer">Google’s pricing</a> for the free allowance.</p>
       </div>
+      <button type="button" id="clearCache" class="secondary">Clear saved translations</button>
+      <p id="cacheStatus" class="hint" role="status"></p>
     </section>
 
-    <button id="save" type="button">Save Settings</button>
-    <p id="status" class="status"></p>
-  </div>
+    <section>
+      <h2>Never translate these sites</h2>
+      <textarea id="blocklist" rows="4" aria-label="Sites to leave alone, one per line" placeholder="example.com"></textarea>
+      <p class="hint">One site per line. Subdomains are included.</p>
+    </section>
+
+    <p id="saveStatus" class="hint" role="status"></p>
+  </main>
   <script type="module" src="./options.ts"></script>
 </body>
 </html>

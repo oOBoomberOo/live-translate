@@ -1,91 +1,101 @@
-import type { Settings } from '../../shared/messages';
-import type { OcrResult, TranslatedImageUnit } from '../../shared/types';
-import { runGoogleVisionOcr } from './google-vision';
-import { runMockOcr } from './mock';
-import { translationManager } from '../translation/manager';
-import { LruCache } from '../cache';
-import { hashString } from '../../shared/settings';
-import { decodeBase64ToPng, downloadAndDecode } from '../fetch-image';
-import { isLikelyTargetLanguage } from '../translation/language-match';
+import { AppError } from '../../shared/errors';
+import { prepareImage, type PreparedImage } from '../../shared/image-prep';
+import type { TranslateImageMessage } from '../../shared/messages';
+import { MIN_SOURCE_EDGE_PX } from '../../shared/settings';
+import type { OcrResult, TranslatedImage } from '../../shared/types';
+import { PersistentCache } from '../cache';
+import { downloadImage } from '../fetch-image';
+import { RequestQueue } from '../request-queue';
+import { translateTexts } from '../translation/manager';
+import { addUsage, getUsage } from '../../shared/usage';
+import { addFreeSpace, samplePixels } from './free-space';
+import { recognizeText } from './google-vision';
 
-export class OcrManager {
-  private cache = new LruCache<OcrResult>('ocr');
+/** Bump when a change makes previously cached OCR results wrong. */
+const CACHE_VERSION = 'v2';
 
-  async processImage(
-    options: {
-      url: string;
-      referer?: string;
-      imageBase64?: string;
-      width?: number;
-      height?: number;
-      from: string;
-      to: string;
-    },
-    settings: Settings,
-  ): Promise<TranslatedImageUnit> {
-    const { buffer, width, height } = await this.resolvePixels(options);
-    if (buffer.byteLength < 32) {
-      throw new Error('Resolved image buffer is empty');
+export const ocrCache = new PersistentCache<OcrResult>('ocr', { memory: 300, disk: 5_000 });
+const queue = new RequestQueue({ concurrency: 8, perSecond: 15 });
+/** The same image requested twice at once (several frames, repeated art) is only read once. */
+const inFlight = new Map<string, Promise<OcrResult>>();
+
+export interface ImageContext {
+  key: string;
+  monthlyImageLimit: number;
+  persist: boolean;
+}
+
+/** Returns `null` when the page should send the image itself and call again. */
+export async function translateImage(
+  request: TranslateImageMessage,
+  context: ImageContext,
+): Promise<TranslatedImage | null> {
+  const id = await digest([CACHE_VERSION, request.from, request.url || (request.image?.data ?? '')].join('|'));
+
+  let ocr = await (inFlight.get(id) ?? ocrCache.get(id));
+  if (!ocr) {
+    if (!request.image && request.canSendImage) return null;
+    // Another request may have started while the cache was being read.
+    let work = inFlight.get(id);
+    if (!work) {
+      work = readImage(request, context);
+      inFlight.set(id, work);
+      void work.catch(() => {}).finally(() => inFlight.delete(id));
+      ocr = await work;
+      ocrCache.set([[id, ocr]], context);
+    } else {
+      ocr = await work;
     }
-
-    const cacheKey = await hashString(
-      `${options.url}:${width}x${height}:${settings.ocrMode}:${settings.sourceLang || options.from}:v8`,
-    );
-    let ocrResult = await this.cache.get(cacheKey);
-
-    if (!ocrResult) {
-      ocrResult = await this.runOcr(buffer, width, height, options.url, settings);
-      await this.cache.set(cacheKey, ocrResult);
-    }
-
-    const texts = ocrResult.boxes.map((b) => b.text).filter(Boolean);
-    if (texts.length === 0) {
-      return { id: '', ocr: ocrResult, translations: [] };
-    }
-
-    const units = texts.map((text, i) => ({ id: String(i), text }));
-    const translated = await translationManager.translate(
-      units,
-      options.from,
-      options.to,
-      settings,
-    );
-
-    return {
-      id: '',
-      ocr: ocrResult,
-      translations: translated.map((t) =>
-        isLikelyTargetLanguage(t.original, options.to) ? '' : t.translated,
-      ),
-    };
   }
 
-  private async resolvePixels(options: {
-    url: string;
-    referer?: string;
-    imageBase64?: string;
-  }): Promise<{ buffer: ArrayBuffer; width: number; height: number }> {
-    if (options.imageBase64) {
-      return decodeBase64ToPng(options.imageBase64);
-    }
-    if (/^https?:\/\//i.test(options.url)) {
-      return downloadAndDecode(options.url, options.referer);
-    }
-    throw new Error('No usable image source (need https URL or imageBase64)');
-  }
+  const translations = await translateTexts(
+    ocr.boxes.map((box) => box.text),
+    { from: request.from, to: request.to, urgent: request.urgent, ...context },
+  );
+  return {
+    imageWidth: ocr.imageWidth,
+    imageHeight: ocr.imageHeight,
+    boxes: ocr.boxes.flatMap((box, i) => {
+      const translated = translations[i]?.trim();
+      return translated ? [{ ...box, translated }] : [];
+    }),
+  };
+}
 
-  private async runOcr(
-    imageData: ArrayBuffer,
-    width: number,
-    height: number,
-    url: string,
-    settings: Settings,
-  ): Promise<OcrResult> {
-    if (settings.ocrMode === 'mock') {
-      return runMockOcr(url, width, height);
+async function readImage(request: TranslateImageMessage, context: ImageContext): Promise<OcrResult> {
+  if (!context.key) throw new AppError('no-key', 'Add your Google API key in Settings to start translating.');
+  const image = await loadImage(request);
+  if (Math.min(image.width, image.height) < MIN_SOURCE_EDGE_PX) {
+    return { boxes: [], imageWidth: image.width, imageHeight: image.height };
+  }
+  return queue.run(async () => {
+    if (context.monthlyImageLimit > 0 && (await getUsage()).images >= context.monthlyImageLimit) {
+      throw new AppError('image-limit', `Your limit of ${context.monthlyImageLimit} images this month is used up.`);
     }
-    return runGoogleVisionOcr(imageData, settings);
+    // Looking for speech bubbles takes a moment of its own, spent while Google is busy.
+    const [result, pixels] = await Promise.all([
+      recognizeText(image, request.from, context.key),
+      samplePixels(image),
+    ]);
+    void addUsage({ images: 1 });
+    return addFreeSpace(result, pixels);
+  }, request.urgent);
+}
+
+async function loadImage(request: TranslateImageMessage): Promise<PreparedImage> {
+  if (request.image) {
+    const { data, width, height } = request.image;
+    return { bytes: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), width, height };
+  }
+  const bytes = await downloadImage(request.url, request.referer, request.urgent);
+  try {
+    return await prepareImage(bytes);
+  } catch {
+    throw new AppError('image', 'The image format is not supported');
   }
 }
 
-export const ocrManager = new OcrManager();
+async function digest(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}

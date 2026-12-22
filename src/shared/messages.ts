@@ -1,134 +1,64 @@
-import type { OcrMode, TranslationProviderId } from './types';
+import type { ErrorInfo } from './errors';
+import type { Settings, TranslatedImage } from './types';
 
-export type MessageType =
-  | 'TRANSLATE_TEXT'
-  | 'TRANSLATE_TEXT_RESULT'
-  | 'OCR_IMAGE'
-  | 'OCR_IMAGE_RESULT'
-  | 'FETCH_IMAGE'
-  | 'GET_SETTINGS'
-  | 'GET_TAB_STATE'
-  | 'SETTINGS_UPDATED'
-  | 'TOGGLE_TAB'
-  | 'RESTORE_PAGE'
-  | 'PING';
-
-export interface BaseMessage {
-  type: MessageType;
+export interface GetContextMessage {
+  type: 'GET_CONTEXT';
 }
 
-export interface TranslateTextMessage extends BaseMessage {
+export interface TranslateTextMessage {
   type: 'TRANSLATE_TEXT';
-  tabId?: number;
-  units: Array<{ id: string; text: string }>;
+  texts: string[];
   from: string;
   to: string;
 }
 
-export interface TranslateTextResultMessage extends BaseMessage {
-  type: 'TRANSLATE_TEXT_RESULT';
-  results: import('./types').TranslatedTextUnit[];
-  error?: string;
-}
-
-export interface OcrImageMessage extends BaseMessage {
-  type: 'OCR_IMAGE';
-  id: string;
+export interface TranslateImageMessage {
+  type: 'TRANSLATE_IMAGE';
+  /** Absolute http(s) URL, or '' for blob: and data: images. */
   url: string;
-  referer?: string;
-  imageBase64?: string;
-  width?: number;
-  height?: number;
+  /** Page origin, sent as Referer because many image hosts require it. */
+  referer: string;
+  /** Base64 of an already prepared image, when the page can read the pixels itself. */
+  image?: { data: string; width: number; height: number };
+  /** The page can supply the bytes, so on a cache miss ask for them instead of downloading. */
+  canSendImage: boolean;
   from: string;
   to: string;
+  /** On screen now, as opposed to being translated ahead of time. */
+  urgent: boolean;
 }
 
-export interface OcrImageResultMessage extends BaseMessage {
-  type: 'OCR_IMAGE_RESULT';
-  result?: import('./types').TranslatedImageUnit;
-  error?: string;
-}
-
-export interface FetchImageMessage extends BaseMessage {
-  type: 'FETCH_IMAGE';
-  url: string;
-  referer?: string;
-}
-
-export interface FetchImageResultMessage {
-  type: 'FETCH_IMAGE_RESULT';
-  buffer?: ArrayBuffer;
-  width?: number;
-  height?: number;
-  error?: string;
-}
-
-export interface GetSettingsMessage extends BaseMessage {
-  type: 'GET_SETTINGS';
-}
-
-export interface GetTabStateMessage extends BaseMessage {
-  type: 'GET_TAB_STATE';
-}
-
-export interface SettingsUpdatedMessage extends BaseMessage {
-  type: 'SETTINGS_UPDATED';
-}
-
-export interface ToggleTabMessage extends BaseMessage {
-  type: 'TOGGLE_TAB';
+export interface SetTabEnabledMessage {
+  type: 'SET_TAB_ENABLED';
+  tabId: number;
   enabled: boolean;
 }
 
-export interface RestorePageMessage extends BaseMessage {
-  type: 'RESTORE_PAGE';
+export interface TestKeyMessage {
+  type: 'TEST_KEY';
+  key: string;
 }
 
-export interface PingMessage extends BaseMessage {
-  type: 'PING';
+export interface ClearCacheMessage {
+  type: 'CLEAR_CACHE';
 }
 
-export type ExtensionMessage =
-  | TranslateTextMessage
-  | TranslateTextResultMessage
-  | OcrImageMessage
-  | OcrImageResultMessage
-  | FetchImageMessage
-  | GetSettingsMessage
-  | GetTabStateMessage
-  | SettingsUpdatedMessage
-  | ToggleTabMessage
-  | RestorePageMessage
-  | PingMessage;
-
-export interface Settings {
-  enabled: boolean;
-  sourceLang: string;
-  targetLang: string;
-  provider: TranslationProviderId;
-  /** Single Google Cloud API key used for Translation + Vision. */
-  apiKeys: {
-    google: string;
+/** Messages handled by the service worker, with their replies. */
+export interface Requests {
+  GET_CONTEXT: { message: GetContextMessage; reply: { enabled: boolean; settings: Settings } };
+  /** `null` marks text that needs no change. */
+  TRANSLATE_TEXT: { message: TranslateTextMessage; reply: { translations: Array<string | null> } };
+  TRANSLATE_IMAGE: {
+    message: TranslateImageMessage;
+    reply: { needImage: true } | { needImage?: false; result: TranslatedImage };
   };
-  ocrMode: OcrMode;
-  translateImages: boolean;
-  siteBlocklist: string[];
+  SET_TAB_ENABLED: { message: SetTabEnabledMessage; reply: Record<string, never> };
+  TEST_KEY: { message: TestKeyMessage; reply: { translation: ErrorInfo | null; vision: ErrorInfo | null } };
+  CLEAR_CACHE: { message: ClearCacheMessage; reply: Record<string, never> };
 }
 
-export interface TabState {
-  enabled: boolean;
-}
+export type RequestMessage = Requests[keyof Requests]['message'];
+export type Reply<K extends keyof Requests> = Requests[K]['reply'] | { error: ErrorInfo };
 
-export interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
-}
-
-export function isExtensionMessage(msg: unknown): msg is ExtensionMessage {
-  return (
-    typeof msg === 'object' &&
-    msg !== null &&
-    'type' in msg &&
-    typeof (msg as BaseMessage).type === 'string'
-  );
-}
+/** Messages the service worker pushes to pages. */
+export type PageMessage = { type: 'ENABLED_CHANGED'; enabled: boolean } | { type: 'SETTINGS_CHANGED' };

@@ -1,66 +1,54 @@
-import { LANGUAGES, getSettings, saveSettings, getTabState, setTabState } from '../shared/settings';
-import type { Settings } from '../shared/messages';
+import { getUsage } from '../shared/usage';
+import { LANGUAGES, getApiKey, getSettings, isSiteBlocked, updateSettings } from '../shared/settings';
+import { getLastError, getTabEnabled } from '../shared/tab-state';
 
-const enabledEl = document.getElementById('enabled') as HTMLInputElement;
-const sourceLangEl = document.getElementById('sourceLang') as HTMLSelectElement;
-const targetLangEl = document.getElementById('targetLang') as HTMLSelectElement;
-const statusEl = document.getElementById('status') as HTMLParagraphElement;
-const optionsLink = document.getElementById('optionsLink') as HTMLAnchorElement;
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const enabledEl = byId<HTMLInputElement>('enabled');
+const sourceEl = byId<HTMLSelectElement>('sourceLang');
+const targetEl = byId<HTMLSelectElement>('targetLang');
 
-function populateLanguages(): void {
-  for (const lang of LANGUAGES) {
-    const optFrom = document.createElement('option');
-    optFrom.value = lang.code;
-    optFrom.textContent = lang.name;
-    sourceLangEl.appendChild(optFrom);
+let tab: chrome.tabs.Tab | undefined;
 
-    if (lang.code !== 'auto') {
-      const optTo = document.createElement('option');
-      optTo.value = lang.code;
-      optTo.textContent = lang.name;
-      targetLangEl.appendChild(optTo);
-    }
-  }
+async function render(): Promise<void> {
+  const [settings, key, error, usage] = await Promise.all([getSettings(), getApiKey(), getLastError(), getUsage()]);
+  const url = tab?.url ?? '';
+  // Chrome only reveals the address of pages the extension may touch.
+  const restricted = tab?.id === undefined || !/^(https?|file):/.test(url);
+  const blocked = /^https?:/.test(url) && isSiteBlocked(new URL(url).hostname, settings.siteBlocklist);
+  const enabled = !restricted && !blocked && (await getTabEnabled(tab!.id!, settings.enabled));
+
+  enabledEl.checked = enabled;
+  enabledEl.disabled = restricted || blocked;
+  sourceEl.value = settings.sourceLang;
+  targetEl.value = settings.targetLang;
+  byId('status').textContent = restricted
+    ? 'Chrome does not allow extensions on this page.'
+    : blocked
+      ? 'This site is on your blocklist.'
+      : enabled
+        ? 'Translating this tab as you scroll.'
+        : 'Off for this tab.';
+
+  const problem = key ? error?.message : 'Add your Google API key to start translating.';
+  byId('problem').hidden = !problem;
+  byId('problemText').textContent = problem ?? '';
+  byId('usage').textContent = `${usage.images.toLocaleString()} images read this month`;
 }
 
-async function loadState(): Promise<void> {
-  const settings = await getSettings();
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tabEnabled = tab?.id ? await getTabState(tab.id) : settings.enabled;
-
-  enabledEl.checked = tabEnabled;
-  sourceLangEl.value = settings.sourceLang;
-  targetLangEl.value = settings.targetLang;
-  statusEl.textContent = tabEnabled ? 'Translating this page' : 'Disabled';
-}
-
-async function saveLanguageSettings(): Promise<void> {
-  const settings = await getSettings();
-  settings.sourceLang = sourceLangEl.value;
-  settings.targetLang = targetLangEl.value;
-  await saveSettings(settings);
+for (const { code, name } of LANGUAGES) {
+  sourceEl.add(new Option(name, code));
+  if (code !== 'auto') targetEl.add(new Option(name, code));
 }
 
 enabledEl.addEventListener('change', async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
-
-  await setTabState(tab.id, enabledEl.checked);
-  await chrome.runtime.sendMessage({
-    type: 'TOGGLE_TAB',
-    enabled: enabledEl.checked,
-  });
-
-  statusEl.textContent = enabledEl.checked ? 'Translating this page' : 'Disabled';
+  if (tab?.id === undefined) return;
+  await chrome.runtime.sendMessage({ type: 'SET_TAB_ENABLED', tabId: tab.id, enabled: enabledEl.checked });
+  await render();
 });
+sourceEl.addEventListener('change', () => void updateSettings({ sourceLang: sourceEl.value }));
+targetEl.addEventListener('change', () => void updateSettings({ targetLang: targetEl.value }));
+for (const id of ['settings', 'fix']) byId(id).addEventListener('click', () => void chrome.runtime.openOptionsPage());
+chrome.storage.onChanged.addListener(() => void render());
 
-sourceLangEl.addEventListener('change', () => void saveLanguageSettings());
-targetLangEl.addEventListener('change', () => void saveLanguageSettings());
-
-optionsLink.addEventListener('click', (e) => {
-  e.preventDefault();
-  chrome.runtime.openOptionsPage();
-});
-
-populateLanguages();
-void loadState();
+[tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+await render();

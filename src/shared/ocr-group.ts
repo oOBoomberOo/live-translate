@@ -36,7 +36,7 @@ export function mergeVerticalBubbleColumns(boxes: OcrBox[]): OcrBox[] {
   const other: OcrBox[] = [];
 
   normalized.forEach((box, i) => {
-    if (isVerticalColumn(box)) verticalIdx.push(i);
+    if (isVerticalColumn(box) || isColumnRemainder(box)) verticalIdx.push(i);
     else other.push(box);
   });
 
@@ -96,7 +96,31 @@ export function isVerticalColumn(box: OcrBox): boolean {
   return box.height / Math.max(1, box.width) > 1.4;
 }
 
+/** Chinese and Japanese characters and their full-width punctuation. */
+const CJK = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+
+/** The last column of a bubble is often just a character or two, too short to look vertical. */
+function isColumnRemainder(box: OcrBox): boolean {
+  return box.text.length <= 2 && CJK.test(box.text) && box.height / Math.max(1, box.width) > 0.7;
+}
+
+/** Size of one character, taking them to be square and to fill the box. */
+function characterSize(box: OcrBox): number {
+  const characters = Math.max(1, box.text.replace(/\s/g, '').length);
+  return Math.min(box.width, Math.sqrt((box.width * box.height) / characters));
+}
+
+/** Columns of one bubble start at the same height, however long each one is. */
+function continuesColumn(a: OcrBox, b: OcrBox): boolean {
+  if (!CJK.test(a.text) || !CJK.test(b.text)) return false;
+  const [small, large] = [characterSize(a), characterSize(b)].sort((x, y) => x - y);
+  return small / large > 0.6 && Math.abs(a.y - b.y) < large * 0.6 && horizontalGap(a, b) < large;
+}
+
 function shouldMergeVerticalColumns(a: OcrBox, b: OcrBox): boolean {
+  if (continuesColumn(a, b)) return true;
+  if (!isVerticalColumn(a) || !isVerticalColumn(b)) return false;
+
   const avgW = (a.width + b.width) / 2;
   const gap = horizontalGap(a, b);
   const vOverlap = verticalOverlapRatio(a, b);

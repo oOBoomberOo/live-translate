@@ -1,90 +1,87 @@
-import type { Settings } from '../../shared/messages';
-import type { TranslationProvider } from './providers/base';
-import { GoogleProvider } from './providers/google';
-import { MockProvider } from './providers/mock';
-import { LruCache, RateLimiter } from '../cache';
-import { hashString, MAX_BATCH_SIZE, MAX_REQUESTS_PER_SEC } from '../../shared/settings';
+import { PersistentCache } from '../cache';
+import { callGoogle } from '../google-api';
+import { RequestQueue } from '../request-queue';
+import { addUsage } from '../../shared/usage';
 import { isLikelyTargetLanguage } from './language-match';
 
-const providers: TranslationProvider[] = [new GoogleProvider(), new MockProvider()];
+const ENDPOINT = 'https://translation.googleapis.com/language/translate/v2';
+const MAX_BATCH_TEXTS = 128;
+const MAX_BATCH_CHARACTERS = 5_000;
 
-export class TranslationManager {
-  private cache = new LruCache<string>('translation');
-  private rateLimiter = new RateLimiter(MAX_REQUESTS_PER_SEC);
-
-  private getProvider(id: string): TranslationProvider {
-    const provider = providers.find((p) => p.id === id);
-    if (!provider) throw new Error(`Unknown translation provider: ${id}`);
-    return provider;
-  }
-
-  async translate(
-    units: Array<{ id: string; text: string }>,
-    from: string,
-    to: string,
-    settings: Settings,
-  ): Promise<Array<{ id: string; original: string; translated: string }>> {
-    const sameConfiguredLanguage =
-      from !== 'auto' && from.toLowerCase().split('-')[0] === to.toLowerCase().split('-')[0];
-
-    const skippedTexts = new Set(
-      units
-        .map((unit) => unit.text)
-        .filter((text) => sameConfiguredLanguage || isLikelyTargetLanguage(text, to)),
-    );
-    const translatableUnits = units.filter((unit) => !skippedTexts.has(unit.text));
-
-    if (translatableUnits.length === 0) {
-      return units.map((unit) => ({
-        id: unit.id,
-        original: unit.text,
-        translated: unit.text,
-      }));
-    }
-
-    if (!this.rateLimiter.canProceed()) {
-      throw new Error('Rate limit exceeded. Please slow down.');
-    }
-
-    const provider = this.getProvider(settings.provider);
-    const uniqueTexts = [...new Set(translatableUnits.map((u) => u.text))];
-    const translationMap = new Map<string, string>();
-
-    const uncached: string[] = [];
-    for (const text of uniqueTexts) {
-      const cacheKey = await hashString(`${from}:${to}:${text}`);
-      const cached = await this.cache.get(cacheKey);
-      if (cached !== undefined) {
-        translationMap.set(text, cached);
-      } else {
-        uncached.push(text);
-      }
-    }
-
-    for (let i = 0; i < uncached.length; i += MAX_BATCH_SIZE) {
-      const batch = uncached.slice(i, i + MAX_BATCH_SIZE);
-      try {
-        const translated = await provider.translate(batch, from, to, settings);
-        for (let j = 0; j < batch.length; j++) {
-          translationMap.set(batch[j], translated[j]);
-          const cacheKey = await hashString(`${from}:${to}:${batch[j]}`);
-          await this.cache.set(cacheKey, translated[j]);
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (/\b429\b|rate.?limit|RESOURCE_EXHAUSTED/i.test(msg)) {
-          throw new Error(`Translation rate limited: ${msg}`);
-        }
-        throw err;
-      }
-    }
-
-    return units.map((u) => ({
-      id: u.id,
-      original: u.text,
-      translated: skippedTexts.has(u.text) ? u.text : (translationMap.get(u.text) ?? u.text),
-    }));
-  }
+export interface TranslateOptions {
+  from: string;
+  to: string;
+  key: string;
+  urgent: boolean;
+  /** False for private windows, whose content must not reach the disk. */
+  persist: boolean;
 }
 
-export const translationManager = new TranslationManager();
+export const translationCache = new PersistentCache<string>('translation', { memory: 5_000, disk: 50_000 });
+const queue = new RequestQueue({ concurrency: 8, perSecond: 20 });
+
+const baseLanguage = (code: string) => code.toLowerCase().split('-')[0];
+
+/** Translate each text; `null` marks one that already reads in the target language. */
+export async function translateTexts(texts: string[], options: TranslateOptions): Promise<Array<string | null>> {
+  const { from, to } = options;
+  const sameLanguage = from !== 'auto' && baseLanguage(from) === baseLanguage(to);
+  const wanted = new Set(texts.filter((text) => !sameLanguage && !isLikelyTargetLanguage(text, to)));
+  if (wanted.size === 0) return texts.map(() => null);
+
+  const cacheKey = (text: string) => `${from}|${to}|${text}`;
+  const cached = await translationCache.getMany([...wanted].map(cacheKey));
+  const translations = new Map<string, string>();
+  const missing: string[] = [];
+  for (const text of wanted) {
+    const hit = cached.get(cacheKey(text));
+    if (hit === undefined) missing.push(text);
+    else translations.set(text, hit);
+  }
+
+  await Promise.all(
+    toBatches(missing).map(async (batch) => {
+      const translated = await queue.run(() => requestTranslation(batch, options), options.urgent);
+      batch.forEach((text, i) => translations.set(text, translated[i]));
+      translationCache.set(
+        batch.map((text, i) => [cacheKey(text), translated[i]]),
+        options,
+      );
+    }),
+  );
+
+  return texts.map((text) => {
+    const translated = translations.get(text);
+    return translated === undefined || translated === text ? null : translated;
+  });
+}
+
+export function toBatches(texts: string[]): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let characters = 0;
+  for (const text of texts) {
+    if (batch.length === MAX_BATCH_TEXTS || (batch.length > 0 && characters + text.length > MAX_BATCH_CHARACTERS)) {
+      batches.push(batch);
+      batch = [];
+      characters = 0;
+    }
+    batch.push(text);
+    characters += text.length;
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
+
+export async function requestTranslation(
+  texts: string[],
+  { from, to, key }: Pick<TranslateOptions, 'from' | 'to' | 'key'>,
+): Promise<string[]> {
+  const response = await callGoogle<{ data: { translations: Array<{ translatedText: string }> } }>(
+    ENDPOINT,
+    { q: texts, target: to, format: 'text', ...(from === 'auto' ? {} : { source: from }) },
+    key,
+  );
+  void addUsage({ characters: texts.reduce((sum, text) => sum + text.length, 0) });
+  return texts.map((text, i) => response.data.translations[i]?.translatedText ?? text);
+}
