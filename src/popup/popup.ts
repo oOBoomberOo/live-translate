@@ -1,5 +1,6 @@
 import { getUsage } from '../shared/usage';
 import { LANGUAGES, getApiKey, getSettings, isSiteBlocked, updateSettings } from '../shared/settings';
+import { getAvailableVersion } from '../shared/update';
 import { getLastError, getTabEnabled } from '../shared/tab-state';
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,7 +11,13 @@ const targetEl = byId<HTMLSelectElement>('targetLang');
 let tab: chrome.tabs.Tab | undefined;
 
 async function render(): Promise<void> {
-  const [settings, key, error, usage] = await Promise.all([getSettings(), getApiKey(), getLastError(), getUsage()]);
+  const [settings, key, error, usage, update] = await Promise.all([
+    getSettings(),
+    getApiKey(),
+    getLastError(),
+    getUsage(),
+    getAvailableVersion(),
+  ]);
   const url = tab?.url ?? '';
   // Chrome only reveals the address of pages the extension may touch.
   const restricted = tab?.id === undefined || !/^(https?|file):/.test(url);
@@ -32,6 +39,8 @@ async function render(): Promise<void> {
   const problem = key ? error?.message : 'Add your Google API key to start translating.';
   byId('problem').hidden = !problem;
   byId('problemText').textContent = problem ?? '';
+  byId('update').hidden = !update;
+  byId('update').querySelector('a')!.textContent = `Version ${update} is available`;
   byId('usage').textContent = `${usage.images.toLocaleString()} images read this month`;
 }
 

@@ -10,11 +10,22 @@ const MIN_RESIZE_PX = 24;
 
 let nextAnchor = 0;
 
+/** Decoded by hand, because a page's security policy can forbid images from `data:` addresses. */
+export function decodePatches({ boxes }: TranslatedImage): Promise<Array<ImageBitmap | null>> {
+  return Promise.all(
+    boxes.map(async ({ patch }) => {
+      if (!patch) return null;
+      const bytes = Uint8Array.from(atob(patch.data), (c) => c.charCodeAt(0));
+      return createImageBitmap(new Blob([bytes])).catch(() => null);
+    }),
+  );
+}
+
 interface Bubble {
   source: TranslatedBox;
   el: HTMLElement;
   text: HTMLElement;
-  /** Paints over the original lettering in the bubble's own colour, when it has one. */
+  /** Hides the original lettering: rebuilt artwork, or the bubble's own colour. */
   cover?: HTMLElement;
   /** Set once the reader drags an edge: fractions of the layer, kept across refits. */
   custom?: Rect;
@@ -38,6 +49,7 @@ export class OverlayLayer {
   constructor(
     private img: HTMLImageElement,
     private result: TranslatedImage,
+    patches: Array<ImageBitmap | null>,
     targetLang: string,
   ) {
     injectStyles(img.getRootNode() as Root);
@@ -54,7 +66,7 @@ export class OverlayLayer {
     this.el.style.position = style.position === 'fixed' ? 'fixed' : 'absolute';
     if (style.zIndex !== 'auto') this.el.style.zIndex = style.zIndex;
     this.el.lang = targetLang; // Lets the browser hyphenate.
-    this.bubbles = result.boxes.map((source) => this.createBubble(source));
+    this.bubbles = result.boxes.map((source, i) => this.createBubble(source, patches[i]));
     // Covers go first so that no cover hides a neighbour's text.
     this.el.append(...this.bubbles.flatMap(({ cover }) => cover ?? []), ...this.bubbles.map(({ el }) => el));
     img.after(this.el);
@@ -132,18 +144,23 @@ export class OverlayLayer {
     const scaleX = picture.width / result.imageWidth;
     const scaleY = picture.height / result.imageHeight;
 
-    const toLayer = (r: Rect) =>
-      clip(
-        { x: picture.x + r.x * scaleX, y: picture.y + r.y * scaleY, width: r.width * scaleX, height: r.height * scaleY },
-        content,
-      );
+    const place = (r: Rect): Rect => ({
+      x: picture.x + r.x * scaleX,
+      y: picture.y + r.y * scaleY,
+      width: r.width * scaleX,
+      height: r.height * scaleY,
+    });
+    const toLayer = (r: Rect) => clip(place(r), content);
 
     const visible: Array<BubbleText & { bubble: Bubble }> = [];
     for (const bubble of this.bubbles) {
-      const { source, custom, cover } = bubble;
+      const { source, cover } = bubble;
       const rect = toLayer(source);
       for (const el of [bubble.el, cover]) if (el) el.style.display = rect ? '' : 'none';
-      if (rect && cover) setBox(cover, { x: rect.x - 2, y: rect.y - 2, width: rect.width + 4, height: rect.height + 4 });
+      if (rect && cover) {
+        const margin = { x: rect.x - 2, y: rect.y - 2, width: rect.width + 4, height: rect.height + 4 };
+        setBox(cover, source.patch ? place(source.patch) : margin);
+      }
       const spaces = source.space?.rects.flatMap((space) => toLayer(space) ?? []);
       if (rect) visible.push({ bubble, rect, spaces, original: source.text, translated: source.translated });
     }
@@ -165,7 +182,7 @@ export class OverlayLayer {
     }
   }
 
-  private createBubble(source: TranslatedBox): Bubble {
+  private createBubble(source: TranslatedBox, patch: ImageBitmap | null): Bubble {
     const el = document.createElement('span');
     el.className = 'lt-overlay';
     el.dataset.ltOriginalOcr = source.text;
@@ -175,14 +192,24 @@ export class OverlayLayer {
     text.textContent = source.translated.replace(/\s+/g, ' ').trim();
     el.append(text);
     const bubble: Bubble = { source, el, text };
-    if (source.space) {
+    if (patch) {
+      const canvas = document.createElement('canvas');
+      canvas.width = patch.width;
+      canvas.height = patch.height;
+      canvas.getContext('2d')?.drawImage(patch, 0, 0);
+      patch.close();
+      bubble.cover = canvas;
+      el.classList.toggle('lt-overlay--light', source.patch?.dark);
+    } else if (source.space) {
       const [r, g, b] = source.space.color;
       bubble.cover = document.createElement('span');
-      bubble.cover.className = 'lt-overlay-cover';
       bubble.cover.style.background = `rgb(${r}, ${g}, ${b})`;
-      el.classList.add('lt-overlay--covered');
-      if (0.299 * r + 0.587 * g + 0.114 * b < 128) el.classList.add('lt-overlay--light');
+      el.classList.toggle('lt-overlay--light', 0.299 * r + 0.587 * g + 0.114 * b < 128);
     }
+    bubble.cover?.classList.add('lt-overlay-cover');
+    if (!bubble.cover) el.classList.add('lt-overlay--boxed');
+    // On a plain background an outline is invisible, unless its colour differs from the background.
+    if (source.space) el.style.setProperty('--lt-outline', `rgb(${source.space.color.join(', ')})`);
     for (const edge of EDGES) {
       const handle = document.createElement('span');
       handle.className = `lt-overlay-resize-handle lt-overlay-resize-handle--${edge}`;

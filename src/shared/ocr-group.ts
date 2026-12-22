@@ -250,3 +250,9 @@ function horizontalGap(a: OcrBox, b: OcrBox): number {
   if (b.x + b.width < a.x) return a.x - (b.x + b.width);
   return 0;
 }
+
+/** Size of one character, taking characters to be square and to fill the region. */
+export function glyphSize(region: { width: number; height: number }, text: string): number {
+  const characters = Math.max(1, text.replace(/\s/g, '').length);
+  return Math.min(region.width, region.height, Math.sqrt((region.width * region.height) / characters));
+}

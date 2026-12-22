@@ -8,13 +8,13 @@ import { downloadImage } from '../fetch-image';
 import { RequestQueue } from '../request-queue';
 import { translateTexts } from '../translation/manager';
 import { addUsage, getUsage } from '../../shared/usage';
-import { addFreeSpace, samplePixels } from './free-space';
+import { addBackdrops, openBackdrop } from './backdrop';
 import { recognizeText } from './google-vision';
 
 /** Bump when a change makes previously cached OCR results wrong. */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 
-export const ocrCache = new PersistentCache<OcrResult>('ocr', { memory: 300, disk: 5_000 });
+export const ocrCache = new PersistentCache<OcrResult>('ocr', { memory: 300, disk: 3_000 });
 const queue = new RequestQueue({ concurrency: 8, perSecond: 15 });
 /** The same image requested twice at once (several frames, repeated art) is only read once. */
 const inFlight = new Map<string, Promise<OcrResult>>();
@@ -48,10 +48,7 @@ export async function translateImage(
     }
   }
 
-  const translations = await translateTexts(
-    ocr.boxes.map((box) => box.text),
-    { from: request.from, to: request.to, urgent: request.urgent, ...context },
-  );
+  const translations = await translateBoxes(ocr, request, context);
   return {
     imageWidth: ocr.imageWidth,
     imageHeight: ocr.imageHeight,
@@ -60,6 +57,13 @@ export async function translateImage(
       return translated ? [{ ...box, translated }] : [];
     }),
   };
+}
+
+function translateBoxes({ boxes }: OcrResult, { from, to, urgent }: TranslateImageMessage, context: ImageContext) {
+  return translateTexts(
+    boxes.map((box) => box.text),
+    { from, to, urgent, ...context },
+  );
 }
 
 async function readImage(request: TranslateImageMessage, context: ImageContext): Promise<OcrResult> {
@@ -72,13 +76,17 @@ async function readImage(request: TranslateImageMessage, context: ImageContext):
     if (context.monthlyImageLimit > 0 && (await getUsage()).images >= context.monthlyImageLimit) {
       throw new AppError('image-limit', `Your limit of ${context.monthlyImageLimit} images this month is used up.`);
     }
-    // Looking for speech bubbles takes a moment of its own, spent while Google is busy.
-    const [result, pixels] = await Promise.all([
-      recognizeText(image, request.from, context.key),
-      samplePixels(image),
+    // Decoding the picture takes a moment of its own, spent while Google is busy.
+    const [result, backdrop] = await Promise.all([
+      recognizeText(image, request.from, context.key).then((found) => {
+        // Translate while the artwork is being rebuilt. The caller picks this up from the queue or the cache.
+        void translateBoxes(found, request, context).catch(() => {});
+        return found;
+      }),
+      openBackdrop(image),
     ]);
     void addUsage({ images: 1 });
-    return addFreeSpace(result, pixels);
+    return addBackdrops(result, backdrop);
   }, request.urgent);
 }
 

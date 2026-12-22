@@ -61,21 +61,32 @@ async function drawPages() {
   return encoded.map((data) => Buffer.from(data, 'base64'));
 }
 
+function imageWidth(bytes) {
+  if (bytes[0] === 0x89) return bytes.readUInt32BE(16); // PNG
+  let at = 2;
+  while (bytes[at + 1] < 0xc0 || bytes[at + 1] > 0xc2) at += 2 + bytes.readUInt16BE(at + 2);
+  return bytes.readUInt16BE(at + 7);
+}
+
 const images = await drawPages();
 const google = await startFakeGoogle({
   ...NETWORK,
-  ocr: () =>
-    visionResponse(
-      SIZE.width,
-      SIZE.height,
+  ocr: (bytes) => {
+    // Regions are reported in the pixels of the upload, which may be a reduced copy.
+    const width = imageWidth(bytes);
+    const scale = width / SIZE.width;
+    return visionResponse(
+      width,
+      Math.round(SIZE.height * scale),
       Array.from({ length: 6 }, (_, i) => ({
         text: `Une bulle de texte ${i} ${Math.random().toString(36).slice(2, 8)}`,
-        x: 100 + (i % 2) * 700,
-        y: 100 + i * 300,
-        w: 500,
-        h: 180,
+        x: (125 + (i % 2) * 700) * scale,
+        y: (130 + i * 300) * scale,
+        w: 450 * scale,
+        h: 120 * scale,
       })),
-    ),
+    );
+  },
   translate: (text) => `[EN] ${text}`,
 });
 const cdn = await startSite(

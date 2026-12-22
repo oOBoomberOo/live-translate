@@ -154,7 +154,7 @@ export async function launchExtension(extensionPath, googlePort) {
       '--no-default-browser-check',
       '--ignore-certificate-errors',
       '--no-proxy-server',
-      `--host-resolver-rules=MAP *.googleapis.com 127.0.0.1:${googlePort}`,
+      `--host-resolver-rules=MAP *.googleapis.com 127.0.0.1:${googlePort}, MAP api.github.com ~NOTFOUND`,
     ],
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 30_000 }));

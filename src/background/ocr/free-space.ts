@@ -3,8 +3,7 @@
  * bubble, so a translation can use the bubble instead of the outline of the
  * original characters.
  */
-import type { PreparedImage } from '../../shared/image-prep';
-import type { FreeSpace, OcrBox, OcrResult } from '../../shared/types';
+import type { FreeSpace, OcrBox } from '../../shared/types';
 
 /** Reduced size is plenty for finding bubble outlines, and quick to scan. */
 const MAX_SAMPLE_PIXELS = 1_000_000;
@@ -22,24 +21,13 @@ export interface Pixels {
   scale: number;
 }
 
-export async function samplePixels(image: PreparedImage): Promise<Pixels | null> {
-  try {
-    const scale = Math.min(1, Math.sqrt(MAX_SAMPLE_PIXELS / (image.width * image.height)));
-    const width = Math.max(1, Math.round(image.width * scale));
-    const height = Math.max(1, Math.round(image.height * scale));
-    const bitmap = await createImageBitmap(new Blob([image.bytes]), { resizeWidth: width, resizeHeight: height });
-    const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
-    ctx?.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return ctx ? { data: ctx.getImageData(0, 0, width, height).data, width, height, scale } : null;
-  } catch {
-    return null; // Only the layout suffers.
-  }
-}
-
-export function addFreeSpace(result: OcrResult, pixels: Pixels | null): OcrResult {
-  if (!pixels) return result;
-  return { ...result, boxes: result.boxes.map((box) => ({ ...box, space: findFreeSpace(box, pixels) })) };
+export function samplePixels(picture: ImageBitmap): Pixels | null {
+  const scale = Math.min(1, Math.sqrt(MAX_SAMPLE_PIXELS / (picture.width * picture.height)));
+  const width = Math.max(1, Math.round(picture.width * scale));
+  const height = Math.max(1, Math.round(picture.height * scale));
+  const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  ctx?.drawImage(picture, 0, 0, width, height);
+  return ctx ? { data: ctx.getImageData(0, 0, width, height).data, width, height, scale } : null;
 }
 
 export function findFreeSpace(box: OcrBox, pixels: Pixels): FreeSpace | undefined {
@@ -50,8 +38,9 @@ export function findFreeSpace(box: OcrBox, pixels: Pixels): FreeSpace | undefine
   const bottom = Math.min(height - 1, Math.ceil((box.y + box.height) * scale) + 2);
   if (right - left < 4 || bottom - top < 4) return undefined;
 
-  const color = backgroundColor(pixels, left, top, right, bottom);
-  if (!color) return undefined;
+  const background = backgroundColor(pixels, left, top, right, bottom);
+  if (!background) return undefined;
+  const { color, plain } = background;
   const isEmpty = (x: number, y: number) => {
     const at = (y * width + x) * 4;
     return color.every((channel, i) => Math.abs(pixels.data[at + i] - channel) <= TOLERANCE);
@@ -87,7 +76,7 @@ export function findFreeSpace(box: OcrBox, pixels: Pixels): FreeSpace | undefine
     x2 = Math.min(x2, centre + reach);
     return [{ x: x1 / scale, y: y1 / scale, width: (x2 - x1) / scale, height: (y2 - y1) / scale }];
   });
-  return rects.length > 0 ? { color, rects } : undefined;
+  return rects.length > 0 ? { color, plain, rects } : undefined;
 }
 
 /** The plain colour framing the lettering, or null when it sits on artwork. */
@@ -97,7 +86,7 @@ function backgroundColor(
   top: number,
   right: number,
   bottom: number,
-): [number, number, number] | null {
+): Pick<FreeSpace, 'color' | 'plain'> | null {
   const frame: number[] = [];
   for (let x = left; x <= right; x++) frame.push(top * width + x, bottom * width + x);
   for (let y = top; y <= bottom; y++) frame.push(y * width + left, y * width + right);
@@ -109,5 +98,5 @@ function backgroundColor(
   const color: [number, number, number] = [median(0), median(1), median(2)];
   const matching = frame.filter((at) => color.every((c, i) => Math.abs(data[at * 4 + i] - c) <= TOLERANCE)).length;
   // Allow for furigana and stray marks touching the frame.
-  return matching >= frame.length * 0.92 ? color : null;
+  return matching >= frame.length * 0.92 ? { color, plain: matching === frame.length } : null;
 }

@@ -1,3 +1,5 @@
+import { glyphSize } from '../shared/ocr-group';
+
 /** Where a picture's pixels land inside its element, following CSS object-fit and object-position. */
 export interface Rect {
   x: number;
@@ -94,18 +96,12 @@ function needsRoom({ rect, original }: BubbleText): boolean {
   return isTall(rect) || (WIDE_SCRIPT.test(original) && rect.height / rect.width > 0.7);
 }
 
-/** Size of the original lettering, taking its characters to be square and to fill the region. */
-export function glyphSize({ rect, original }: BubbleText): number {
-  const characters = Math.max(1, original.replace(/\s/g, '').length);
-  return Math.min(rect.width, Math.sqrt((rect.width * rect.height) / characters));
-}
-
 /** Font size that matches the original lettering, as the upper limit for its translation. */
 export function preferredFontSize(item: BubbleText): number {
   const { rect, original, translated } = item;
   let size: number;
   if (isTall(rect) || WIDE_SCRIPT.test(original)) {
-    size = glyphSize(item) * (WIDE_SCRIPT.test(translated) ? 0.92 : LATIN_TO_CJK_SIZE);
+    size = glyphSize(rect, original) * (WIDE_SCRIPT.test(translated) ? 0.92 : LATIN_TO_CJK_SIZE);
   } else {
     // Match original line height closely — poster glyphs sit near the box.
     size = (rect.height / estimateLineCount(original, rect.width, rect.height)) * 0.95;

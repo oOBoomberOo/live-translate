@@ -1,13 +1,13 @@
 {
   "name": "live-translate-extension",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "icons": "node scripts/generate-icons.mjs",
-    "test:e2e": "node --test --test-reporter=spec e2e/text.test.mjs e2e/images.test.mjs e2e/account.test.mjs",
+    "test:e2e": "node --test --test-reporter=spec e2e/text.test.mjs e2e/images.test.mjs e2e/account.test.mjs e2e/update.test.mjs",
     "test:visual": "npm run build && node e2e/visual-site-test.mjs",
     "test": "vitest run",
     "benchmark": "node e2e/benchmark.mjs",

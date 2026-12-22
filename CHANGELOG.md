@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0
+
+- Text drawn on artwork no longer gets a blurred box. Only the letters and their outline are removed, and the gradient, screentone or drawing behind them is rebuilt. The translation has a thin outline, as comics do.
+- Speech bubble outlines that touch the lettering are kept.
+- On Windows, an optional updater installs new versions automatically. See Update in the README.
+- The popup says when a new version is available.
+
+Images are read once more after this update, because saved results have no rebuilt artwork.
+
 ## 2.0.0
 
 ### Faster

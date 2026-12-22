@@ -178,3 +178,31 @@ test('an edge can be dragged to resize a box', async () => {
   assert.ok(Math.abs(end.width - start.width + 60) < 2, `${start.width} -> ${end.width}`);
   await page.close();
 });
+
+test('lettering on artwork is removed without covering the artwork', async () => {
+  const drawing = await env.ext.context.newPage();
+  const comic = await drawComic(drawing);
+  await drawing.close();
+  // A strict policy, as some comic sites have, must not stop the rebuilt artwork from showing.
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'">`;
+  const { page } = await env.open(`${policy}<img src="/comic.png">`, {
+    '/comic.png': env.addPicture(comic, COMIC.width, COMIC.height, comicParagraphs),
+  });
+  await waitForOverlay(page, 'Please stop!');
+  const result = await page.evaluate(() => {
+    const overlay = [...document.querySelectorAll('.lt-overlay')].find((o) => o.textContent === 'Please stop!');
+    const { backgroundColor, backdropFilter } = getComputedStyle(overlay);
+    const patches = [...document.querySelectorAll('canvas.lt-overlay-cover')].map((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let clear = 0;
+      for (let i = 3; i < data.length; i += 4) if (!data[i]) clear += 1;
+      return clear / (data.length / 4);
+    });
+    return { backgroundColor, backdropFilter, patches };
+  });
+  assert.equal(result.backgroundColor, 'rgba(0, 0, 0, 0)');
+  assert.equal(result.backdropFilter, 'none');
+  assert.ok(result.patches.length >= 1);
+  for (const clear of result.patches) assert.ok(clear > 0.5 && clear < 0.98, `${clear} of a patch is transparent`);
+  await page.close();
+});

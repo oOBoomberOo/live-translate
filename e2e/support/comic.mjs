@@ -6,6 +6,8 @@ const BUBBLES = [
   { cx: 590, cy: 640, rx: 105, ry: 150, size: 34, columns: ['ここは危ない', '早く逃げろ', '！'], en: "It's dangerous here! Hurry up and run!" },
   { cx: 130, cy: 640, rx: 70, ry: 120, size: 30, columns: ['嫌だ'], en: 'No way!' },
   { cx: 290, cy: 650, rx: 70, ry: 150, size: 30, columns: ['一緒に帰ろう'], en: "Let's go home together." },
+  // Drawn straight onto the artwork, with the usual outline.
+  { cx: 345, cy: 330, bare: true, size: 34, columns: ['止まって', 'ください'], en: 'Please stop!' },
 ];
 export const COMIC = { width: 760, height: 1000 };
 
@@ -80,19 +82,28 @@ export async function drawComic(page) {
       panel(24, 24, width - 48, 430, 0);
       panel(24, 478, width - 48, 498, 1);
       for (const b of bubbles) {
-        ctx.beginPath();
-        ctx.ellipse(b.cx, b.cy, b.rx, b.ry, 0, 0, 7);
-        ctx.fillStyle = '#fff';
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = '#111';
-        ctx.stroke();
+        if (!b.bare) {
+          ctx.beginPath();
+          ctx.ellipse(b.cx, b.cy, b.rx, b.ry, 0, 0, 7);
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#111';
+          ctx.stroke();
+        }
+        ctx.lineWidth = b.bare ? 7 : 0.01;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#fff';
         ctx.fillStyle = '#111';
         ctx.font = `${b.size - 2}px "WenQuanYi Zen Hei", "Noto Sans CJK JP", "Yu Gothic", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         for (const box of b.boxes) {
-          [...box.text].forEach((ch, i) => ctx.fillText(ch, box.x + b.size / 2, box.y + b.size * (i + 0.5)));
+          [...box.text].forEach((ch, i) => {
+            const at = [box.x + b.size / 2, box.y + b.size * (i + 0.5)];
+            ctx.strokeText(ch, ...at);
+            ctx.fillText(ch, ...at);
+          });
         }
       }
       return canvas.toDataURL('image/png').split(',')[1];
