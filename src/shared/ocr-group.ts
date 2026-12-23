@@ -99,6 +99,9 @@ export function isVerticalColumn(box: OcrBox): boolean {
 /** Chinese and Japanese characters and their full-width punctuation. */
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 
+/** Written in rows in comics, so tall regions side by side are separate bubbles, not columns. */
+const IN_ROWS = /[\uac00-\ud7af]|[a-z]{2}/i;
+
 /** The last column of a bubble is often just a character or two, too short to look vertical. */
 function isColumnRemainder(box: OcrBox): boolean {
   return box.text.length <= 2 && CJK.test(box.text) && box.height / Math.max(1, box.width) > 0.7;
@@ -118,6 +121,7 @@ function continuesColumn(a: OcrBox, b: OcrBox): boolean {
 }
 
 function shouldMergeVerticalColumns(a: OcrBox, b: OcrBox): boolean {
+  if (IN_ROWS.test(a.text) || IN_ROWS.test(b.text)) return false;
   if (continuesColumn(a, b)) return true;
   if (!isVerticalColumn(a) || !isVerticalColumn(b)) return false;
 
@@ -141,7 +145,7 @@ function shouldMergeVerticalColumns(a: OcrBox, b: OcrBox): boolean {
 function unionVerticalColumns(a: OcrBox, b: OcrBox): OcrBox {
   const right = a.x + a.width / 2 >= b.x + b.width / 2 ? a : b;
   const left = right === a ? b : a;
-  const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(
+  const cjk = /[\u3040-\u30ff\u3400-\u9fff]/.test(
     `${right.text}${left.text}`,
   );
   return unionBoxes(right, left, cjk ? '' : ' ');

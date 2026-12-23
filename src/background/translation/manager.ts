@@ -2,7 +2,7 @@ import { PersistentCache } from '../cache';
 import { callGoogle } from '../google-api';
 import { RequestQueue } from '../request-queue';
 import { addUsage } from '../../shared/usage';
-import { isLikelyTargetLanguage } from './language-match';
+import { isLikelyTargetLanguage, sourceLanguage } from './language-match';
 
 const ENDPOINT = 'https://translation.googleapis.com/language/translate/v2';
 const MAX_BATCH_TEXTS = 128;
@@ -26,26 +26,29 @@ const baseLanguage = (code: string) => code.toLowerCase().split('-')[0];
 
 /** Translate each text; `null` marks one that already reads in the target language. */
 export async function translateTexts(texts: string[], options: TranslateOptions): Promise<Array<string | null>> {
-  const { from, to } = options;
-  const sameLanguage = from !== 'auto' && baseLanguage(from) === baseLanguage(to);
-  const wanted = new Set(texts.filter((text) => !sameLanguage && !isLikelyTargetLanguage(text, to)));
+  const { to } = options;
+  const source = (text: string) => sourceLanguage(text, options.from);
+  const wanted = new Set(
+    texts.filter((text) => baseLanguage(source(text)) !== baseLanguage(to) && !isLikelyTargetLanguage(text, to)),
+  );
   if (wanted.size === 0) return texts.map(() => null);
 
-  const cacheKey = (text: string) => `${from}|${to}|${text}`;
+  const cacheKey = (text: string) => `${source(text)}|${to}|${text}`;
   const cached = await translationCache.getMany([...wanted].map(cacheKey));
   const translations = new Map<string, string>();
-  const missing: string[] = [];
+  const missing = new Map<string, string[]>();
   const underway: Array<Promise<unknown>> = [];
   for (const text of wanted) {
     const hit = cached.get(cacheKey(text));
     const running = inFlight.get(cacheKey(text));
     if (hit !== undefined) translations.set(text, hit);
     else if (running) underway.push(running.then((translated) => translations.set(text, translated)));
-    else missing.push(text);
+    else missing.set(source(text), [...(missing.get(source(text)) ?? []), text]);
   }
 
-  for (const batch of toBatches(missing)) {
-    const request = queue.run(() => requestTranslation(batch, options), options.urgent).then((translated) => {
+  const batches = [...missing].flatMap(([from, group]) => toBatches(group).map((batch) => ({ from, batch })));
+  for (const { from, batch } of batches) {
+    const request = queue.run(() => requestTranslation(batch, { ...options, from }), options.urgent).then((translated) => {
       translationCache.set(
         batch.map((text, i) => [cacheKey(text), translated[i]]),
         options,

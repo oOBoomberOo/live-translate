@@ -32,6 +32,17 @@ export function isLikelyTargetLanguage(text: string, target: string): boolean {
   }
 }
 
+/**
+ * The language to translate from. Korean and Japanese have scripts of their own, so
+ * they are recognised even when another language is selected, or in a single word.
+ */
+export function sourceLanguage(text: string, selected: string): string {
+  const korean = countMatches(text, /[\uac00-\ud7af]/g);
+  const japanese = countMatches(text, /[\u3040-\u30ff]/g);
+  if (korean === 0 && japanese === 0) return selected;
+  return korean >= japanese ? 'ko' : 'ja';
+}
+
 function countMatches(text: string, pattern: RegExp): number {
   return text.match(pattern)?.length ?? 0;
 }

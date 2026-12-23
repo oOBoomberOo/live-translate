@@ -12,7 +12,7 @@ import { addBackdrops, openBackdrop } from './backdrop';
 import { recognizeText } from './google-vision';
 
 /** Bump when a change makes previously cached OCR results wrong. */
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 
 export const ocrCache = new PersistentCache<OcrResult>('ocr', { memory: 300, disk: 3_000 });
 const queue = new RequestQueue({ concurrency: 8, perSecond: 15 });
@@ -30,7 +30,7 @@ export async function translateImage(
   request: TranslateImageMessage,
   context: ImageContext,
 ): Promise<TranslatedImage | null> {
-  const id = await digest([CACHE_VERSION, request.from, request.url || (request.image?.data ?? '')].join('|'));
+  const id = await digest([CACHE_VERSION, request.url || (request.image?.data ?? '')].join('|'));
 
   let ocr = await (inFlight.get(id) ?? ocrCache.get(id));
   if (!ocr) {
@@ -78,7 +78,7 @@ async function readImage(request: TranslateImageMessage, context: ImageContext):
     }
     // Decoding the picture takes a moment of its own, spent while Google is busy.
     const [result, backdrop] = await Promise.all([
-      recognizeText(image, request.from, context.key).then((found) => {
+      recognizeText(image, context.key).then((found) => {
         // Translate while the artwork is being rebuilt. The caller picks this up from the queue or the cache.
         void translateBoxes(found, request, context).catch(() => {});
         return found;

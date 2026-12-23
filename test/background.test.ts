@@ -6,7 +6,7 @@ import { eraseLettering } from '../src/background/ocr/erase';
 import { findFreeSpace, type Pixels } from '../src/background/ocr/free-space';
 import { paragraphText, recognizeText, toBoxes } from '../src/background/ocr/google-vision';
 import { RequestQueue } from '../src/background/request-queue';
-import { isLikelyTargetLanguage } from '../src/background/translation/language-match';
+import { isLikelyTargetLanguage, sourceLanguage } from '../src/background/translation/language-match';
 import { toBatches } from '../src/background/translation/manager';
 
 describe('PersistentCache', () => {
@@ -114,8 +114,8 @@ describe('Vision text', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const image = { bytes: new Uint8Array([1]), width: 10, height: 10 } as Parameters<typeof recognizeText>[0];
-    expect((await recognizeText(image, 'ja', 'secret')).boxes).toEqual([]);
-    await recognizeText(image, 'ja', 'secret');
+    expect((await recognizeText(image, 'secret')).boxes).toEqual([]);
+    await recognizeText(image, 'secret');
     // Rejected, accepted, then straight to the full response.
     expect(fetchMock).toHaveBeenCalledTimes(3);
     vi.unstubAllGlobals();
@@ -135,6 +135,10 @@ describe('Vision text', () => {
     expect(paragraphText(words(['trans', 'HYPHEN'], ['late', 'LINE_BREAK']))).toBe('translate');
     expect(paragraphText(words(['안녕', 'SPACE'], ['세상', 'LINE_BREAK']))).toBe('안녕 세상');
     expect(paragraphText(words(['君の', 'LINE_BREAK'], ['名は', 'LINE_BREAK']))).toBe('君の名は');
+  });
+
+  it('keeps the spaces of Korean that contains Chinese characters', () => {
+    expect(paragraphText(words(['韓國', 'SPACE'], ['사람', 'LINE_BREAK']))).toBe('韓國 사람');
   });
 
   it('falls back to separate words when there are no paragraphs', () => {
@@ -255,5 +259,19 @@ describe('eraseLettering', () => {
     }
     expect(dots / (dots + gaps)).toBeGreaterThan(0.06);
     expect(dots / (dots + gaps)).toBeLessThan(0.17); // 4 of every 36 pixels in the pattern.
+  });
+});
+
+describe('sourceLanguage', () => {
+  it.each([
+    ['안녕하세요', 'ja', 'ko'],
+    ['네', 'auto', 'ko'],
+    ['こんにちは', 'ko', 'ja'],
+    ['K-POP 아이돌', 'en', 'ko'],
+    ['漢字', 'ja', 'ja'],
+    ['漢字', 'auto', 'auto'],
+    ['Bonjour', 'fr', 'fr'],
+  ])('%s with %s selected is sent as %s', (text, selected, expected) => {
+    expect(sourceLanguage(text, selected)).toBe(expected);
   });
 });

@@ -3,8 +3,14 @@ import { after, before, test } from 'node:test';
 import { COMIC, comicParagraphs, comicTranslations, drawComic } from './support/comic.mjs';
 import { overlayTexts, picture, setUp, waitForOverlay } from './support/fixture.mjs';
 
+const KOREAN = {
+  '안녕하세요': 'Good morning',
+  '정말 괜찮아?': 'Are you really okay?',
+  '빨리 도망쳐!': 'Run away, quickly!',
+};
+
 let env;
-before(async () => (env = await setUp({ translations: comicTranslations })));
+before(async () => (env = await setUp({ translations: { ...comicTranslations, ...KOREAN } })));
 after(() => env.tearDown());
 
 const visionCalls = () => env.google.state.visionCalls.length;
@@ -205,4 +211,26 @@ test('lettering on artwork is removed without covering the artwork', async () =>
   assert.ok(result.patches.length >= 1);
   for (const clear of result.patches) assert.ok(clear > 0.5 && clear < 0.98, `${clear} of a patch is transparent`);
   await page.close();
+});
+
+test('Korean is translated in images and text, even while Japanese is selected', async () => {
+  await env.configure({ sourceLang: 'ja' });
+  const calls = env.google.state.translateCalls.length;
+  const bubbles = [
+    { text: '정말 괜찮아?', x: 60, y: 120, w: 90, h: 160 },
+    { text: '빨리 도망쳐!', x: 200, y: 120, w: 90, h: 160 },
+  ];
+  const { page } = await env.open('<p id="p">안녕하세요</p><img src="/k.png">', {
+    '/k.png': env.addPicture(picture(400, 400, 9), 400, 400, bubbles),
+  });
+  await waitForOverlay(page, 'Are you really okay?');
+  assert.deepEqual((await overlayTexts(page)).sort(), ['Are you really okay?', 'Run away, quickly!']);
+  await page.waitForFunction(() => document.querySelector('#p').textContent === 'Good morning');
+  for (const { body } of env.google.state.translateCalls.slice(calls)) {
+    if (body.q.some((text) => /[가-힣]/.test(text))) assert.equal(body.source, 'ko');
+  }
+  // A hint for the wrong language makes Vision miss text.
+  assert.equal(env.google.state.visionCalls.at(-1).body.requests[0].imageContext, undefined);
+  await page.close();
+  await env.configure({ sourceLang: 'fr' });
 });

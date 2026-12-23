@@ -88,7 +88,7 @@ const handlers: Handlers = {
 async function checkVision(key: string): Promise<void> {
   const canvas = new OffscreenCanvas(64, 64);
   canvas.getContext('2d');
-  await recognizeText(await encodeForOcr(canvas, 64, 64), 'auto', key);
+  await recognizeText(await encodeForOcr(canvas, 64, 64), key);
 }
 
 /** Requests that only the extension's own pages may make. */
