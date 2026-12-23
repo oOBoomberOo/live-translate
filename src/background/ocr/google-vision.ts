@@ -42,7 +42,7 @@ async function annotate(body: unknown, key: string): Promise<{ responses?: Visio
   }
 }
 
-export async function recognizeText(image: PreparedImage, sourceLang: string, key: string): Promise<OcrResult> {
+export async function recognizeText(image: PreparedImage, key: string): Promise<OcrResult> {
   const response = await annotate(
     {
       requests: [
@@ -50,7 +50,7 @@ export async function recognizeText(image: PreparedImage, sourceLang: string, ke
           image: { content: toBase64(image.bytes) },
           // Document text gives paragraph/block structure — better for manga bubbles.
           features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
-          imageContext: { languageHints: languageHints(sourceLang) },
+          // No language hints: Vision detects languages itself, and a hint for another one hides text.
         },
       ],
     },
@@ -91,8 +91,8 @@ export function toBoxes(annotation: VisionAnnotation): OcrBox[] {
 export function paragraphText(paragraph: VisionParagraph): string {
   const words = paragraph.words ?? [];
   const plain = words.map((word) => (word.symbols ?? []).map((s) => s.text ?? '').join(''));
-  // Chinese and Japanese do not separate words, and a line break is not a space either.
-  if (/[\u3040-\u30ff\u3400-\u9fff]/.test(plain.join(''))) return plain.join('').trim();
+  // Chinese and Japanese do not separate words, and a line break is not a space either. Korean does.
+  if (/[\u3040-\u30ff\u3400-\u9fff]/.test(plain.join('')) && !/[\uac00-\ud7af]/.test(plain.join(''))) return plain.join('').trim();
 
   let text = '';
   let sawBreak = false;
@@ -116,9 +116,4 @@ function polygonBounds(polygon: Polygon | undefined) {
   const width = Math.max(...xs) - x;
   const height = Math.max(...ys) - y;
   return width > 0 && height > 0 ? { x, y, width, height } : null;
-}
-
-export function languageHints(sourceLang: string): string[] {
-  // Chinese, Japanese and English are the common cases for comics.
-  return [...new Set([...(sourceLang === 'auto' ? [] : [sourceLang]), 'zh', 'ja', 'en'])];
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1
+
+- Fixed Korean text being missed in images. Images were always sent to Google with a note to expect Chinese, Japanese and English.
+- Korean and Japanese are recognised and translated even when another language is selected under From.
+- Korean speech bubbles that sit side by side are no longer joined into one.
+
+Images are read once more after this update, because saved results may lack Korean text.
+
 ## 2.1.0
 
 - Text drawn on artwork no longer gets a blurred box. Only the letters and their outline are removed, and the gradient, screentone or drawing behind them is rebuilt. The translation has a thin outline, as comics do.

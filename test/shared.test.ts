@@ -89,4 +89,8 @@ describe('merging vertical columns', () => {
     expect(mergeVerticalBubbleColumns([column('こんにちは', 0, 0), column('さようなら', 200, 0)])).toHaveLength(2);
     expect(mergeVerticalBubbleColumns([column('こんにちは', 0, 0), column('さようなら', 40, 400)])).toHaveLength(2);
   });
+
+  it('leaves neighbouring Korean bubbles apart, since Korean is written in rows', () => {
+    expect(mergeVerticalBubbleColumns([column('정말 괜찮아', 0, 0), column('빨리 도망쳐', 40, 0)])).toHaveLength(2);
+  });
 });
